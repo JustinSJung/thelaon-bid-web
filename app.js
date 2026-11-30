@@ -900,7 +900,7 @@
   function renderMarketDiscovery(root,d) {
     root.append(el("h3","국내·해외 시장가격"));
     for(const p of d.market?.observations||[]) {
-      const box=el("p");box.append(el("strong",`${p.unit_price} ${p.currency} · ${p.model||p.title||"모델 미확인"}`),el("small",`${p.price_type||"공개 표시가격·조건 미확인"} · ${date(p.checked_at)}`),link(p.source,"판매 페이지"));root.append(box);
+      const box=el("p",null,"market-observation");box.append(el("strong",`${p.unit_price} ${p.currency} · ${p.model||p.title||"모델 미확인"}`),el("small",`${p.price_type||"공개 표시가격·조건 미확인"} · ${date(p.checked_at)}`),link(p.source,"판매 페이지"));root.append(box);
     }
     if(d.market?.recurring_excluded_count)root.append(el("p",`렌탈·할부 표시액 ${d.market.recurring_excluded_count}건은 전액 매입가 비교에서 제외했습니다.`,"notice"));
     if(!(d.market?.observations||[]).length)root.append(el("p","비교할 구매가격은 아직 확인 전입니다. 아래 후보 원문을 대조하거나 견적을 받아주세요.","muted"));
