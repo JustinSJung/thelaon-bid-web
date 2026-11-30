@@ -900,10 +900,15 @@
   function renderMarketDiscovery(root,d) {
     root.append(el("h3","국내·해외 시장가격"));
     for(const p of d.market?.observations||[]) {
-      const box=el("p");box.append(el("strong",`${p.unit_price} ${p.currency} · ${p.model||p.title||"모델 미확인"}`),el("small",`관찰 판매가 · 세금·단위·공급 가능 여부 미검토 · ${date(p.checked_at)}`),link(p.source,"판매 페이지"));root.append(box);
+      const box=el("p");box.append(el("strong",`${p.unit_price} ${p.currency} · ${p.model||p.title||"모델 미확인"}`),el("small",`${p.price_type||"공개 표시가격·조건 미확인"} · ${date(p.checked_at)}`),link(p.source,"판매 페이지"));root.append(box);
     }
+    if(d.market?.recurring_excluded_count)root.append(el("p",`렌탈·할부 표시액 ${d.market.recurring_excluded_count}건은 전액 매입가 비교에서 제외했습니다.`,"notice"));
+    if(!(d.market?.observations||[]).length)root.append(el("p","비교할 구매가격은 아직 확인 전입니다. 아래 후보 원문을 대조하거나 견적을 받아주세요.","muted"));
     for(const run of d.market_search||[])if(run.identification?.note)root.append(el("p",run.identification.note,"notice"));
-    for(const run of d.market_search||[])for(const region of run.results||[])for(const source of region.sources||[]){const p=el("p");p.append(el("small",region.region+" 검색 후보 · "+(source.price_status||"가격·규격 확인 필요")),link(source.url,source.title||"검색 출처"));root.append(p);}
+    for(const run of d.market_search||[])for(const region of run.results||[]) {
+      const group=el("details");group.append(el("summary",`${region.region} 검색 후보 ${(region.sources||[]).length}곳`));
+      for(const source of region.sources||[]){const p=el("p");p.append(link(source.url,source.title||"검색 출처"),el("small",source.price_status||"가격·규격 확인 필요"));group.append(p);}root.append(group);
+    }
     const details=el("details");details.append(el("summary","국내·해외 가격 찾기와 상품 주소 등록"),el("p","검색 바로가기는 검색 결과 자동수집이 아닙니다. 찾은 공개 상품 주소는 등록 후 갱신하며, 수집 제한·가격 미표시는 미확인으로 표시합니다.","muted"));
     const term=d.manufacturer_model||String(d.title||"").replace(/^\[[^\]]+\]/,"");
     for(const [name,base,key,q] of [["네이버 국내","https://search.naver.com/search.naver","query",term+" 가격"],["Google 국내·해외","https://www.google.com/search","q",term+" price"],["중국 공급처","https://www.google.com/search","q",term+" China manufacturer wholesale price"],["대만 공급처","https://www.google.com/search","q",term+" Taiwan manufacturer price"],["미국 공급처","https://www.google.com/search","q",term+" USA distributor price"]]){const p=el("p"),u=new URL(base);u.searchParams.set(key,q);p.append(link(u.href,name));details.append(p);}
