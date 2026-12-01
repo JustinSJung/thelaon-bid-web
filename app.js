@@ -800,7 +800,8 @@
     const f=$("#feedback-form");f.reset();f.hidden=false;
     $("#feedback-title").textContent=d.title;
     const context=clear($("#feedback-context"));
-    context.append(el("p",feedbackIdentity(d)),el("p",`선택한 공고 버전 ${old?.revision||d.revision||"미확인"}`));
+    context.append(el("p",feedbackIdentity(d)));
+    const version=el("details");version.append(el("summary","공고 버전 확인"),el("p",`공고 차수 ${d.notice_order||"미확인"} · 기록 버전 ${old?.revision||d.revision||"미확인"}`));context.append(version);
     if(d.source_url)context.append(link(d.source_url,"공고 원문 확인 ↗"));
     if(old && old.revision!==d.revision)context.append(el("p","기록 당시와 현재 공고 버전이 다릅니다. 원문 대조 후 수정하세요."));
     for(const key of ["opportunity_id","revision"])f.elements[key].value=key==="opportunity_id"?id:(old?.revision||d.revision);
@@ -823,7 +824,8 @@
     if(!snapshot)return;
     const q=$("#feedback-search").value.trim().toLocaleLowerCase(),root=clear($("#feedback-candidates"));
     const rows=Object.values(snapshot.details).filter(d=>!q||[d.title,d.id,d.notice_no,d.institution].join(" ").toLocaleLowerCase().includes(q));
-    rows.sort((a,b)=>String(b.bid_deadline||"").localeCompare(String(a.bid_deadline||""))||a.id.localeCompare(b.id));
+    const now=Date.now(),distance=d=>Number.isFinite(Date.parse(d.bid_deadline))?Math.abs(Date.parse(d.bid_deadline)-now):Infinity;
+    rows.sort((a,b)=>distance(a)-distance(b)||a.id.localeCompare(b.id));
     const limit=q?20:5;
     $("#feedback-count").textContent=`${rows.length}건 · ${Math.min(rows.length,limit)}건 표시${rows.length>limit?" · 공고명이나 번호로 좁혀주세요":""}`;
     for(const d of rows.slice(0,limit)) {
