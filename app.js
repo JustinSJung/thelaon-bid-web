@@ -515,7 +515,9 @@
   function renderModel() {
     const root = clear($("#model")),
       m = snapshot.overview.model;
-    root.append(
+    root.append(el("h2","과거 낙찰로 가격 비교"));
+    const validation=el("details");validation.append(el("summary","ML 학습·검증 상태"));
+    validation.append(
       el("h2", "검증된 낙찰가격 근거"),
       el(
         "p",
@@ -533,9 +535,9 @@
     root.append(el("h3","우리 실적과 관계없이 수집한 과거 낙찰자료"),el("p",`외부 낙찰 ${a.external_records||0}건 · 우리 결과 ${a.own_records||0}건 · 중복 제외 공고 ${a.unique_tenders||0}건`),el("p",`입찰 전 시장가격 연결 ${a.market_linked||0}건 · ML 학습 기준 충족 ${a.ml_accepted||0}건`),el("p",a.note||"수집된 범위의 과거 사례입니다.","muted"));
     if(a.ml_accepted===0)root.append(el("p","현재 검증된 ML 투찰가 예측은 없습니다. 아래 실제 과거 낙찰금액과 공고별 유사 사례를 참고하세요. 시장가격·수량·세금이 미확인인 사례로 적정 투찰가나 이익을 확정하지 않습니다.","notice"));
     const gaps=el("details");gaps.append(el("summary","학습에 부족한 자료 확인"));
-    for(const [reason,count] of Object.entries(a.ml_rejected||{}))gaps.append(el("p",`${reason}: ${count}건`));root.append(gaps);
-    const label=el("label","과거 공고명·기관·공고번호 검색"),search=el("input");search.type="search";search.id="history-search";label.append(search);
-    const button=el("button","전체 과거자료 불러오기"),status=el("p",null,"muted"),results=el("div");results.id="history-results";root.append(label,button,status,results);
+    for(const [reason,count] of Object.entries(a.ml_rejected||{}))gaps.append(el("p",`${reason}: ${count}건`));validation.append(gaps);
+    const label=el("label","과거 공고명·기관·공고번호 검색"),search=el("input");search.type="search";search.id="history-search";label.className="notice-search";label.append(search);
+    const button=el("button","전체 과거자료 불러오기"),status=el("p",null,"muted"),results=el("div");results.id="history-results";root.append(label,button,status,results,validation);
     let loaded=false,limit=20;
     const draw=()=>{
       if(!snapshot||!loaded||!root.isConnected)return;
@@ -822,8 +824,9 @@
     const q=$("#feedback-search").value.trim().toLocaleLowerCase(),root=clear($("#feedback-candidates"));
     const rows=Object.values(snapshot.details).filter(d=>!q||[d.title,d.id,d.notice_no,d.institution].join(" ").toLocaleLowerCase().includes(q));
     rows.sort((a,b)=>String(b.bid_deadline||"").localeCompare(String(a.bid_deadline||""))||a.id.localeCompare(b.id));
-    $("#feedback-count").textContent=`${rows.length}건 · ${Math.min(rows.length,20)}건 표시${rows.length>20?" · 공고명이나 번호로 좁혀주세요":""}`;
-    for(const d of rows.slice(0,20)) {
+    const limit=q?20:5;
+    $("#feedback-count").textContent=`${rows.length}건 · ${Math.min(rows.length,limit)}건 표시${rows.length>limit?" · 공고명이나 번호로 좁혀주세요":""}`;
+    for(const d of rows.slice(0,limit)) {
       const box=el("div",null,"data-card");box.append(el("strong",d.title),el("p",feedbackIdentity(d)));
       const old=(snapshot.outcomes||[]).find(r=>r.opportunity_id===d.id),button=el("button",old?"이 공고의 기존 기록 수정":"이 공고 선택 · 투찰 기록");
       button.onclick=()=>{chooseFeedback(d.id,old);$("#feedback-form").scrollIntoView({behavior:"smooth",block:"start"});};

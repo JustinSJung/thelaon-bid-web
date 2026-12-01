@@ -546,3 +546,7 @@ nav summary { cursor: pointer; color: #b4c5d7; padding: 12px; font-size: 12px; }
 
 .spec-fields label { display: block; margin: 12px 0; }
 .spec-fields input[type=checkbox] { width: auto; }
+
+.notice-search { display: grid; gap: 8px; margin: 18px 0 12px; max-width: 680px; }
+#history-results > details { padding: 12px 0; border-bottom: 1px solid #dce4eb; }
+#feedback-candidates .data-card p, #feedback-context p { overflow-wrap: anywhere; }
