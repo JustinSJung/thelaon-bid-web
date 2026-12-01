@@ -10,7 +10,7 @@
     />
     <title>더라온 · 입찰 검토실</title>
     <link rel="stylesheet" href="./styles.css?v=c83e570144e32554" />
-    <script defer src="./app.js?v=4aa8c2c1d1a772ff"></script>
+    <script defer src="./app.js?v=d147fcca7e95ff93"></script>
   </head>
   <body>
     <section id="login">
@@ -40,7 +40,7 @@
           <button data-tab="feedback">투찰·결과 기록</button>
           <button data-tab="sources">수집 상태</button>
           <details id="admin-tools"><summary>상세 관리</summary>
-            <button data-tab="model">낙찰가격 · ML</button>
+            <button data-tab="model">과거 낙찰 · ML</button>
             <button data-tab="policy">사업 기준</button>
             <button data-tab="intake">공고 직접 반입</button>
           </details>
@@ -98,10 +98,13 @@
         </section>
         <section id="feedback" hidden>
           <h2>우리의 투찰과 실제 결과</h2>
-          <p class="muted">공고에서 ‘투찰 기록’을 누르세요. 기록된 입찰은 결과가 나오면 갱신할 수 있습니다.</p>
+          <p class="muted">먼저 투찰한 공고를 찾아 선택하세요. 우리 기록은 결과가 나오면 갱신하고, 다른 업체의 낙찰자료는 ‘과거 낙찰 · ML’에서 비교합니다.</p>
+          <label>기록할 공고 찾기<input id="feedback-search" type="search" placeholder="공고명, 공고번호, 발주기관" autocomplete="off"></label>
+          <p id="feedback-count" class="muted"></p><div id="feedback-candidates"></div>
+          <h3>저장된 우리 투찰 기록</h3>
           <div id="feedback-list"></div>
           <form id="feedback-form" class="data-card intake-form" hidden>
-            <h3 id="feedback-title"></h3>
+            <h3 id="feedback-title"></h3><div id="feedback-context" class="wide notice"></div>
             <input name="opportunity_id" type="hidden"><input name="revision" type="hidden">
             <label>실제 투찰금액 (원)<input name="own_bid_amount" type="number" min="1" step="any" required></label>
             <label>실제 투찰 일시<input name="submitted_at" type="datetime-local" required></label>
