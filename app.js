@@ -330,7 +330,7 @@
         if(digest!==active.details_sha256)throw new Error("자료가 갱신됐습니다. 최신 자료 확인을 눌러주세요.");
         const data=await decryptData(JSON.parse(new TextDecoder().decode(bytes)),secret);
         if(data.version!==1||!data.rows||Array.isArray(data.rows))throw new Error("공고 상세 형식 확인 필요");
-        if(snapshot===active){for(const [id,row] of Object.entries(data.rows))if(active.details[id])Object.assign(active.details[id],row);detailsReady=true;}
+        if(snapshot===active){for(const [id,row] of Object.entries(data.rows))if(active.details[id])Object.assign(active.details[id],row);for(const row of active.worklist.rows)row.condition_clues=data.rows[row.id]?.worklist_condition_clues||[];detailsReady=true;}
       })();detailsLoad.catch(()=>{if(snapshot===active)detailsLoad=null;});
     }
     await detailsLoad;
