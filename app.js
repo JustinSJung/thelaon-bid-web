@@ -250,10 +250,11 @@
       stage = $("#stage").value;
     const rows = currentRows().filter(
       (r) =>
+        ($("#price-filter").value!=="has"||r.market_price_count>0) &&
         ($("#source-filter").value === "all" || ($("#source-filter").value === "power" ? r.power_sector : r.source_system === "ALIO API")) &&
         (stage === "all" ||
           (stage === "active" ? r.stage !== "excluded" : r.stage === stage)) &&
-        [r.title, r.institution, r.notice_no]
+        [r.title, r.institution, r.notice_no,...(r.market_models||[])]
           .join(" ")
           .toLocaleLowerCase()
           .includes(search),
@@ -301,6 +302,7 @@
         ),
       );
       if (row.manual_source) b.append(el("small", "수동 반입 · 원문 미검토"));
+      if(row.market_price_count)b.append(el("small",`판매가격 자료 ${row.market_price_count}건 · 공급확약 별도`,"badge"));
       b.onclick = () => {
         selected = row.id;
         renderRows();
@@ -409,7 +411,7 @@
     renderSpecification(root,d);
     renderHistory(root,d);
     renderMarketDiscovery(root,d);
-    root.append(el("h3", "확인된 시장가격"));
+    root.append(el("h3", "규격·수량을 대조한 비교가격"));
     const market = d.market.verified_prices.filter(
       (p) => Date.parse(p.valid_until) > Date.now(),
     );
@@ -429,7 +431,7 @@
       root.append(
         el(
           "p",
-          "동일 규격·수량·세금 기준을 검토한 가격이 없습니다. 공급사 견적이 필요합니다.",
+          "위 판매페이지 가격과 별개로, 전체 납품 규격·수량·세금 기준의 대조와 공급사 견적은 아직 필요합니다.",
           "muted",
         ),
       );
@@ -802,6 +804,7 @@
     offset = 0;
     renderRows();
   };
+  $("#price-filter").onchange = () => { offset = 0; renderRows(); };
   $("#source-filter").onchange = () => { offset = 0; renderRows(); };
   $("#stage").onchange = () => {
     offset = 0;
@@ -1018,12 +1021,21 @@
   }
   function renderMarketDiscovery(root,d) {
     root.append(el("h3","국내·해외 시장가격"));
+    const excluded=el("details"),excludedPrices=(d.market?.observations||[]).filter(p=>["sold_out","historical_display","starting_price"].includes(p.evidence_status));
+    excluded.append(el("summary",`품절·과거가격·시작가격 ${excludedPrices.length}건 · 확정 매입가에서 제외`));
     for(const p of d.market?.observations||[]) {
-      const box=el("p",null,"market-observation");box.append(el("strong",`${p.unit_price} ${p.currency} · ${p.model||p.title||"모델 미확인"}`),el("small",`${p.price_type||"공개 표시가격·조건 미확인"} · ${date(p.checked_at)}`),link(p.source,"판매 페이지"));root.append(box);
+      const box=el("div",null,"market-observation");
+      let amount=`${p.unit_price} ${p.currency}`;try{amount=new Intl.NumberFormat("ko-KR",{style:"currency",currency:p.currency,maximumFractionDigits:p.currency==="KRW"?0:2}).format(Number(p.unit_price));}catch{}
+      box.append(el("strong",`${amount} · ${p.model||p.title||"모델 미확인"}`),el("small",`${p.display_price_verified?"판매페이지 가격 대조함":"자동 수집 표시가·대조 전"} · ${p.country||"판매지역 미확인"} · ${p.supplier||"판매처 원문 확인"}`),el("small",`부가세 ${p.vat_basis==="included"?"포함":p.vat_basis==="excluded"?"별도":"미확인"} · 확인 ${date(p.checked_at)}`));
+      if(p.conditions)box.append(el("p",p.conditions));
+      else box.append(el("small",p.price_type||"공개 표시가격·조건 미확인"));
+      box.append(link(p.source,"판매 페이지"));
+      if(excludedPrices.includes(p))excluded.append(box);else root.append(box);
     }
+    if(excludedPrices.length)root.append(excluded);
     if(d.market?.recurring_excluded_count)root.append(el("p",`렌탈·할부 표시액 ${d.market.recurring_excluded_count}건은 전액 매입가 비교에서 제외했습니다.`,"notice"));
     if(!(d.market?.observations||[]).length)root.append(el("p","비교할 구매가격은 아직 확인 전입니다. 아래 후보 원문을 대조하거나 견적을 받아주세요.","muted"));
-    for(const run of d.market_search||[])if(run.identification?.note)root.append(el("p",run.identification.note,"notice"));
+    for(const run of d.market_search||[])if(run.identification?.note){root.append(el("p",run.identification.note,"notice"));if(run.specification_source)root.append(link(run.specification_source,"대조한 구매 규격서"));}
     for(const run of d.market_search||[])for(const region of run.results||[]) {
       const group=el("details");group.append(el("summary",`${region.region} 검색 후보 ${(region.sources||[]).length}곳`));
       for(const source of region.sources||[]){const p=el("p");p.append(link(source.url,source.title||"검색 출처"),el("small",source.price_status||"가격·규격 확인 필요"));group.append(p);}root.append(group);

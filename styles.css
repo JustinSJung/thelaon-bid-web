@@ -558,3 +558,5 @@ nav summary { cursor: pointer; color: #b4c5d7; padding: 12px; font-size: 12px; }
 .search-access { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:12px; margin:8px 0; background:#f3f6fa; border-radius:7px; }
 .search-access small { flex-basis:100%; }
 .search-copy-text { overflow-wrap:anywhere; color:#536b80; }
+.market-observation { border:1px solid #dce4eb; border-radius:7px; padding:14px; margin:10px 0; }
+.market-observation small { display:block; margin-top:6px; }
