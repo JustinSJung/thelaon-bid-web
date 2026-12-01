@@ -140,7 +140,9 @@
     const data = await decryptData(e,secret);
     if (data.version !== 1 || !Array.isArray(data.worklist?.rows))
       throw new Error("검토 자료 형식이 올바르지 않습니다.");
+    if(data.details_asset)for(const row of data.worklist.rows)data.details[row.id]={...row,...data.details[row.id]};
     if(historyAbort)historyAbort.abort();historyLoad=null;
+    if(detailsAbort)detailsAbort.abort();detailsLoad=null;detailsReady=false;
     historicalIndex = null;
     snapshot = data;
     password = secret;
@@ -315,7 +317,45 @@
         ),
       );
   }
-  function showDetail(id) {
+  let detailsLoad=null,detailsAbort=null,detailsReady=false;
+  async function loadDetails() {
+    if(!snapshot||!snapshot.details_asset||detailsReady)return;
+    if(!detailsLoad){
+      const active=snapshot,secret=password;detailsAbort=new AbortController();
+      detailsLoad=(async()=>{
+        if(active.details_asset!=="details.enc.json")throw new Error("공고 상세 형식 확인 필요");
+        const response=await fetch("./details.enc.json",{cache:"no-cache",credentials:"omit",referrerPolicy:"no-referrer",signal:detailsAbort.signal});
+        if(!response.ok)throw new Error("공고 상세를 불러오지 못했습니다.");
+        const bytes=await response.arrayBuffer(),digest=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(b=>b.toString(16).padStart(2,"0")).join("");
+        if(digest!==active.details_sha256)throw new Error("자료가 갱신됐습니다. 최신 자료 확인을 눌러주세요.");
+        const data=await decryptData(JSON.parse(new TextDecoder().decode(bytes)),secret);
+        if(data.version!==1||!data.rows||Array.isArray(data.rows))throw new Error("공고 상세 형식 확인 필요");
+        if(snapshot===active){for(const [id,row] of Object.entries(data.rows))if(active.details[id])Object.assign(active.details[id],row);detailsReady=true;}
+      })();detailsLoad.catch(()=>{if(snapshot===active)detailsLoad=null;});
+    }
+    await detailsLoad;
+  }
+  function noticeLinks(root,d) {
+    const box=el("div",null,"notice-links");
+    for(const entry of d.notice_links||[])if(entry.kind!=="portal")box.append(link(entry.url,entry.label+" ↗"));
+    if(!box.childElementCount&&d.source_url)box.append(link(d.source_url,"공고 제공 주소 ↗"));
+    const number=d.notice_no||String(d.tender_id||d.id||"").replace(/^[^:]+:/,"");
+    if(number){box.append(el("span",`공고번호 ${number}${d.notice_order!=null?" · 차수 "+d.notice_order:""}`));if(!(d.search_links||[]).some(e=>e.copy_text===number&&e.copy_label==="공고번호 복사")){const b=el("button","공고번호 복사");b.type="button";b.onclick=async()=>{try{await navigator.clipboard.writeText(number);b.textContent="복사됨";}catch{b.textContent="위 공고번호를 선택해 복사하세요";}};box.append(b);}}
+    if((d.notice_links||[]).some(r=>r.kind==="portal"))box.append(el("small","직접 링크가 빈 화면이거나 초기화면으로 이동하면 해당 사이트에서 위 공고번호로 검색하세요."));
+    root.append(box);
+    for(const entry of d.search_links||[]) {
+      const access=el("div",null,"search-access");access.append(link(entry.url,entry.label+" ↗"));
+      if(entry.copy_text){const copy=el("button",entry.copy_label||"검색어 복사");copy.type="button";copy.onclick=async()=>{try{await navigator.clipboard.writeText(entry.copy_text);copy.textContent="복사됨";}catch{copy.textContent="아래 검색어를 선택해 복사하세요";}};access.append(copy,el("span",entry.copy_text,"search-copy-text"));}
+      if(entry.hint)access.append(el("small",entry.hint));root.append(access);
+    }
+  }
+  async function showDetail(id) {
+    const active=snapshot;selected=id;
+    if(snapshot?.details_asset&&!detailsReady){
+      const loading=clear($("#detail"));loading.append(el("p","공고 상세 불러오는 중…"));
+      try{await loadDetails();}catch(e){if(snapshot===active&&selected===id){clear(loading).append(el("p",e.message));const retry=el("button","상세 다시 열기");retry.onclick=()=>showDetail(id);loading.append(retry);}return;}
+      if(snapshot!==active||selected!==id)return;
+    }
     const row = currentRows().find((r) => r.id === id),
       d = snapshot.details[id];
     if (!row || !d) return;
@@ -324,8 +364,9 @@
       el("span", row.stage_title, "badge"),
       el("h2", row.title),
       el("p", row.institution, "muted"),
-      link(row.source_url, "공고 원문 ↗"),
+
     );
+    noticeLinks(root,d);
     if (row.manual_source)
       root.append(
         el(
@@ -512,6 +553,16 @@
       $("#sources").append(card);
     }
   }
+  function historicalHeadline(r) {
+    const field=[["base_amount","공고 기초금액"],["estimate_ex_vat","공고 추정가격(세별)"],["budget_amount","공고 배정예산"]].find(([k])=>Number(r[k])>0);
+    return `${field?field[1]+" "+money(r[field[0]]):"공고금액 미확인"} → 낙찰 ${money(r.award_amount_ex_vat??r.award_amount_raw)}`;
+  }
+  function historicalAmounts(root,r) {
+    const rows=[["공고 추정가격 · 부가세 별도",money(r.estimate_ex_vat)],["공고 기초금액 · 원문 기준",money(r.base_amount)],["공고 배정예산 · 원문 기준",money(r.budget_amount)],["실제 낙찰금액",money(r.award_amount_ex_vat??r.award_amount_raw)]];
+    root.append(table(["금액 구분","금액"],rows),el("p",r.price_basis_verified?"낙찰금액 기준 검토됨 · 수량·규격은 별도 확인":"낙찰금액의 세금·총액/단가 기준 확인 전. 추정가격은 기초금액·예정가격과 구분합니다.","muted"));
+    if(Date.parse(r.feature_observed_at)>Date.parse(r.bid_deadline))root.append(el("p","연결 공고의 수집 시점이 입찰 마감 이후입니다. 당시 금액의 변경 여부는 원문과 대조하세요.","muted"));
+    if(r.notice_revision_mismatch)root.append(el("p","연결된 공고 차수가 다릅니다. 아래 공고금액은 낙찰 당시 금액으로 확정할 수 없습니다.","notice"));
+  }
   function renderModel() {
     const root = clear($("#model")),
       m = snapshot.overview.model;
@@ -545,8 +596,9 @@
       rows.sort((a,b)=>String(b.awarded_at||"").localeCompare(String(a.awarded_at||"")));
       clear(results);status.textContent=`${rows.length}건 · ${Math.min(limit,rows.length)}건 표시 · 총액/단가·수량·세금 확인 후 비교`;
       for(const r of rows.slice(0,limit)) {
-        const box=el("details");box.append(el("summary",`${r.title||"공고명 미확인"} · ${money(r.award_amount_ex_vat??r.award_amount_raw)}`));
+        const box=el("details");box.append(el("summary",`${r.title||"공고명 미확인"} · ${historicalHeadline(r)}`));
         box.append(el("p",`공고번호 ${(r.tender_id||r.id||"").replace(/^[^:]+:/,"")} · ${r.institution||"기관 미확인"} · 낙찰 ${date(r.awarded_at)}`),el("p",`수량 ${r.quantity||"미확인"} ${r.unit||""} · 참여업체 ${r.participant_count??"미확인"} · 낙찰방식 ${r.award_method||"미확인"}`),el("p",r.price_basis_verified?"금액 기준 검토됨 · 규격·수량 대조 필요":"API 원문 낙찰금액 · 세금·총액/단가 기준 확인 전"));
+        historicalAmounts(box,r);
         if(r.market_reference){
           box.append(el("p",`입찰 전 동일 규격·수량 표시가격 ${money(r.market_reference.total_ex_vat)} (부가세 별도) · ${r.market_reference.count}개 출처`));
           if(r.price_basis_verified && r.money_basis==="KRW_EX_VAT_CONTRACT_TOTAL" && Number(r.award_amount_ex_vat)>0 && Number(r.market_reference.total_ex_vat)>0)box.append(el("p",`낙찰금액 / 당시 표시가격 ${(100*Number(r.award_amount_ex_vat)/Number(r.market_reference.total_ex_vat)).toFixed(1)}% · 운송·설치 등 납품원가 별도`));
@@ -554,7 +606,7 @@
         }
         else box.append(el("p","당시 비교 가능한 시장가격 미확인 · 현재 가격으로 대신하지 않음","muted"));
         if(r.reported_award_rate!=null)box.append(el("p",`공식 자료의 낙찰률 ${r.reported_award_rate}% · 산식·기준금액 확인 전 · 시장가 대비 비율 아님`));
-        if(r.feature_source)box.append(link(r.feature_source,"연결된 공고 원문"));if(r.source)box.append(link(r.source,"낙찰자료 출처"));
+        noticeLinks(box,r);if(r.source)box.append(link(r.source,"낙찰자료 출처"));
         const d=snapshot.details[r.tender_id];if(d){const b=el("button","연결 공고의 상세·유사 낙찰사례 보기");b.onclick=()=>{switchTab("work");$("#stage").value="all";$("#source-filter").value="all";$("#search").value="";selected=d.id;renderRows();showDetail(d.id);};box.append(b);}
         results.append(box);
       }
@@ -703,6 +755,7 @@
   };
   $("#logout").onclick = () => {
     if(historyAbort)historyAbort.abort();historyLoad=null;
+    if(detailsAbort)detailsAbort.abort();detailsLoad=null;detailsReady=false;
     historicalIndex = null;
     snapshot = null;
     password = null;
@@ -795,14 +848,20 @@
     f.elements.vat_rate.required=f.elements.vat_basis.value==="included";
     f.elements.vat_rate.disabled=f.elements.vat_basis.value!=="included";
   }
-  function chooseFeedback(id, old=null) {
+  async function chooseFeedback(id, old=null) {
+    const active=snapshot;
+    if(snapshot?.details_asset&&!detailsReady){
+      switchTab("feedback");$("#feedback-error").textContent="선택한 공고 정보 불러오는 중…";
+      try{await loadDetails();}catch(e){if(snapshot===active)$("#feedback-error").textContent=e.message;return;}
+      if(snapshot!==active)return;
+    }
     const d=snapshot.details[id];if(!d)return;
     const f=$("#feedback-form");f.reset();f.hidden=false;
     $("#feedback-title").textContent=d.title;
     const context=clear($("#feedback-context"));
     context.append(el("p",feedbackIdentity(d)));
     const version=el("details");version.append(el("summary","공고 버전 확인"),el("p",`공고 차수 ${d.notice_order||"미확인"} · 기록 버전 ${old?.revision||d.revision||"미확인"}`));context.append(version);
-    if(d.source_url)context.append(link(d.source_url,"공고 원문 확인 ↗"));
+    noticeLinks(context,d);
     if(old && old.revision!==d.revision)context.append(el("p","기록 당시와 현재 공고 버전이 다릅니다. 원문 대조 후 수정하세요."));
     for(const key of ["opportunity_id","revision"])f.elements[key].value=key==="opportunity_id"?id:(old?.revision||d.revision);
     f.elements.submitted_at.value=localTime(old?.submitted_at);
@@ -831,8 +890,8 @@
     for(const d of rows.slice(0,limit)) {
       const box=el("div",null,"data-card");box.append(el("strong",d.title),el("p",feedbackIdentity(d)));
       const old=(snapshot.outcomes||[]).find(r=>r.opportunity_id===d.id),button=el("button",old?"이 공고의 기존 기록 수정":"이 공고 선택 · 투찰 기록");
-      button.onclick=()=>{chooseFeedback(d.id,old);$("#feedback-form").scrollIntoView({behavior:"smooth",block:"start"});};
-      box.append(button);if(d.source_url)box.append(link(d.source_url,"원문 확인"));root.append(box);
+      button.onclick=async()=>{await chooseFeedback(d.id,old);$("#feedback-form").scrollIntoView({behavior:"smooth",block:"start"});};
+      box.append(button);root.append(box);
     }
     if(!rows.length)root.append(el("p","일치하는 공고가 없습니다. 공고번호 또는 제목 일부로 다시 찾아주세요."));
   }
@@ -934,9 +993,9 @@
     if(values.length>=3){const mid=Math.floor(values.length/2),median=values.length%2?values[mid]:values[mid-1]/2+values[mid]/2;root.append(el("p",`동일 규격·수량 ${values.length}건의 과거 중앙값 ${money(median)} (부가세 별도). ML 예측·최종 투찰가는 별도입니다.`,"notice"));}
     if(!rows.length)root.append(el("p","연결할 만한 과거 품목을 찾지 못했습니다.","muted"));
     for(const r of rows.slice(0,5)) {
-      const box=el("details");box.append(el("summary",`${r.title||"공고명 미확인"} · ${Number(r.award_amount_ex_vat||r.award_amount_raw)>0?money(r.award_amount_ex_vat||r.award_amount_raw):"금액 미확인"}`));
+      const box=el("details");box.append(el("summary",`${r.title||"공고명 미확인"} · ${historicalHeadline(r)}`));
       box.append(el("p",r.qualified?"동일 규격·동일 수량·세금 기준 확인된 과거 사례":"제목·모델이 비슷한 참고 사례. 규격·수량·단가/총액·세금 대조 필요"),el("p",`기관 ${r.institution||"미확인"} · 낙찰 ${date(r.awarded_at)} · 수량 ${r.quantity||"미확인"} ${r.unit||""}`));
-      if(r.feature_source)box.append(link(r.feature_source,"연결된 공고 원문"));
+      historicalAmounts(box,r);noticeLinks(box,r);
       if(r.source)box.append(link(r.source,r.source.includes("data.go.kr")?"공식 수집 API 안내":"개찰결과 출처"));root.append(box);
     }
   }

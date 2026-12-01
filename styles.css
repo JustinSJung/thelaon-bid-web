@@ -552,3 +552,9 @@ nav summary { cursor: pointer; color: #b4c5d7; padding: 12px; font-size: 12px; }
 #feedback-candidates .data-card p, #feedback-context p { overflow-wrap: anywhere; }
 
 [hidden] { display: none !important; }
+.notice-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0; }
+.notice-links small { flex-basis: 100%; }
+
+.search-access { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:12px; margin:8px 0; background:#f3f6fa; border-radius:7px; }
+.search-access small { flex-basis:100%; }
+.search-copy-text { overflow-wrap:anywhere; color:#536b80; }
