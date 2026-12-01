@@ -518,7 +518,7 @@
     root.append(el("h2","과거 낙찰로 가격 비교"));
     const validation=el("details");validation.append(el("summary","ML 학습·검증 상태"));
     validation.append(
-      el("h2", "검증된 낙찰가격 근거"),
+      el("h3", "검증된 낙찰가격 근거"),
       el(
         "p",
         m.approved ? "저장된 모델 검증 기준 통과" : "실제 예측 사용 보류",
