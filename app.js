@@ -410,6 +410,8 @@
     const bidButton=el("button","이 공고의 투찰 기록", "primary");bidButton.onclick=()=>chooseFeedback(id);root.append(bidButton);
     renderSpecification(root,d);
     renderHistory(root,d);
+    renderKepcoReference(root,d);
+    renderReferenceRange(root,d);
     renderMarketDiscovery(root,d);
     root.append(el("h3", "규격·수량을 대조한 비교가격"));
     const market = d.market.verified_prices.filter(
@@ -1018,6 +1020,29 @@
       if(value.verified&&(!value.product_key||!value.unit||!(Number(value.quantity)>0)||!(Number(value.estimate_ex_vat)>0)))throw new Error("확정하려면 규격·수량·단위·추정가격을 모두 확인하세요.");
       prepareSave({version:1,specification:value},"품목 규격 확인");
     }catch(e){error.textContent=e.message;}};box.append(button,error);root.append(box);
+  }
+  function renderKepcoReference(root,d) {
+    const k=snapshot?.kepco_reference;
+    if(!k||!/한국전력/.test(d.institution||"")||!/AMIGO|전력량계/.test(d.title||""))return;
+    const p=k.pattern||{};
+    root.append(el("h3","한전 AMIGO 공고 방식"));
+    const settled=(p.reached_negotiated||0)+(p.not_reached||0);
+    root.append(el("p",`${k.window[0]} ~ ${k.window[1]} 같은 규격·물량 묶음 ${p.lots}개 중 앞뒤가 잘린 ${p.edge_excluded}개를 뺀 ${settled}개를 봤습니다. ${p.reached_negotiated}개는 경쟁입찰이 거듭 유찰된 뒤 수의시담으로 넘어갔고, 나머지 ${p.not_reached}개는 경쟁 공고가 한 번뿐이었습니다. 유찰 이유와 참가자 수는 공개자료에 없습니다.`));
+    const rounds=Object.entries(p.rounds_before_negotiated||{}).map(([n,c])=>`${n}회 ${c}건`).join(" · ");
+    if(rounds)root.append(el("small",`수의로 넘어가기 전 경쟁입찰 횟수: ${rounds}`));
+    for(const c of k.contracts||[])root.append(el("p",`${c.method}${c.kind==="unit_price"?"(대당 단가)":""} 계약률 확인 ${c.count}건: ${c.min===c.max?Number(c.min).toFixed(1)+"%":Number(c.min).toFixed(1)+"% ~ "+Number(c.max).toFixed(1)+"%"}${c.range_ready?"":" · 건수가 적어 범위로 쓰지 않습니다"}`));
+    const cp=k.counterparties;
+    if(cp&&cp.total)root.append(el("p",`확인한 계약 ${cp.total}건 중 ${cp.cooperative}건은 협동조합이 계약했고${cp.other_companies.length?`, 일반 회사(${cp.other_companies.join(", ")})와 맺은 계약도 ${cp.total-cp.cooperative}건 있습니다`:""}. 일반 회사가 계약할 수 있다는 근거는 되지만, 그 회사가 제조사인지는 확인하지 못했습니다.`));
+    root.append(el("p",k.note,"notice"),el("p","참가자격(제조업·협동조합 등)은 공고문 원문으로 확인해야 하며 아직 검토 전입니다.","muted"));
+  }
+  function renderReferenceRange(root,d) {
+    root.append(el("h3","과거 낙찰률 참고 범위"));
+    const r=d.reference_range;
+    if(!r){root.append(el("p","같은 낙찰방식의 비교할 과거 낙찰이 10건 미만이라 범위를 내지 않습니다.","muted"));return;}
+    const test=snapshot?.reference_backtest?.by_tier?.[r.tier];
+    root.append(el("strong",`낙찰률 ${r.low}% ~ ${r.high}% (중앙 ${r.median}%)`),el("small",`근거: ${snapshot?.reference_tiers?.[r.tier]||r.tier} · 과거 낙찰 ${r.count}건`));
+    root.append(el("p",test?`이 근거 단계로 과거를 되짚어 검증하면 실제 낙찰률이 범위 안에 든 비율은 ${Math.round(test.hit_rate*100)}%였습니다 (${test.cases}건).`:"이 근거 단계는 과거 검증 건수가 부족합니다.","muted"));
+    root.append(el("p",snapshot?.reference_note||"낙찰자 한 곳의 공식 낙찰률 분포입니다. 낙찰 확률을 뜻하지 않습니다.","notice"));
   }
   function renderMarketDiscovery(root,d) {
     root.append(el("h3","국내·해외 시장가격"));
