@@ -560,3 +560,17 @@ nav summary { cursor: pointer; color: #b4c5d7; padding: 12px; font-size: 12px; }
 .search-copy-text { overflow-wrap:anywhere; color:#536b80; }
 .market-observation { border:1px solid #dce4eb; border-radius:7px; padding:14px; margin:10px 0; }
 .market-observation small { display:block; margin-top:6px; }
+
+.bid-guide {
+  border: 1px solid var(--line, #cfd8e3);
+  border-left: 4px solid #2b6cb0;
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 14px 0;
+  background: rgba(43, 108, 176, 0.05);
+}
+.bid-guide h3 { margin-top: 0; }
+.bid-guide > strong { display: block; font-size: 1.1em; margin: 6px 0 2px; }
+.bid-guide .data-card label, #finder .data-card label { display: block; margin: 6px 0; }
+.bid-guide input, #finder input { max-width: 100%; }
+#finder .intake-form input, #finder .data-card input { width: 100%; box-sizing: border-box; }

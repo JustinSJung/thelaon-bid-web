@@ -395,8 +395,9 @@
       n.append(el("small", label), el("strong", value));
       kv.append(n);
     }
+    root.append(kv);
+    renderBidGuide(root,row,d);
     root.append(
-      kv,
       el("h3", "이 순서로 보는 이유"),
       el("p", row.reason),
       el("div", row.next_action, "notice"),
@@ -411,7 +412,6 @@
     renderSpecification(root,d);
     renderHistory(root,d);
     renderKepcoReference(root,d);
-    renderReferenceRange(root,d);
     renderMarketDiscovery(root,d);
     root.append(el("h3", "규격·수량을 대조한 비교가격"));
     const market = d.market.verified_prices.filter(
@@ -824,7 +824,7 @@
     (b) =>
       (b.onclick = () => {
         const tab = b.dataset.tab;
-        for (const name of ["work", "feedback", "sources", "model", "policy", "intake"]) {
+        for (const name of ["work", "feedback", "sources", "model", "policy", "intake", "finder"]) {
           const section = $("#" + name);
           if (section) section.hidden = name !== tab;
         }
@@ -838,7 +838,9 @@
           model: "과거 낙찰 · ML",
           policy: "사업 기준",
           intake: "한전 공고 반입",
+          finder: "투찰가 찾기",
         }[tab];
+        if (tab === "finder") renderFinder();
       }),
   );
   const outcomeNames = {submitted:"결과 대기",won:"낙찰 성공",lost:"미낙찰",invalid:"무효·자격 탈락",cancelled:"공고 취소",no_award:"유찰",withdrawn:"철회"};
@@ -1003,6 +1005,85 @@
       historicalAmounts(box,r);noticeLinks(box,r);
       if(r.source)box.append(link(r.source,r.source.includes("data.go.kr")?"공식 수집 API 안내":"개찰결과 출처"));root.append(box);
     }
+  }
+
+  // Percentile in the same way as reference_range.py so the web and the backtest agree.
+  const quantile=(sorted,q)=>{if(sorted.length===1)return sorted[0];const pos=(sorted.length-1)*q,lo=Math.floor(pos),hi=Math.ceil(pos);return sorted[lo]+(sorted[hi]-sorted[lo])*(pos-lo);};
+  const rateOf=(r)=>{const v=Number(r.reported_award_rate);return Number.isFinite(v)&&v>0&&v<=110?v:null;};
+  const rangeOf=(values)=>{const v=[...values].sort((a,b)=>a-b);return {count:v.length,low:quantile(v,.05),median:quantile(v,.5),high:quantile(v,.95)};};
+  const pct=(n)=>Number(n).toFixed(2).replace(/\.?0+$/,"")+"%";
+  const rangeMoney=(base,r)=>base>0?`${money(Math.round(base*r.low/100))} ~ ${money(Math.round(base*r.high/100))}`:null;
+  function bidCalculator(base,r,hint){
+    const box=el("div",null,"data-card"),rateInput=el("input"),amountInput=el("input"),out=el("p",null,"muted");
+    rateInput.type="number";rateInput.step="any";rateInput.placeholder="예: 88.5";rateInput.setAttribute("aria-label","투찰률 %");
+    amountInput.type="number";amountInput.step="any";amountInput.placeholder="예: 12500000";amountInput.setAttribute("aria-label","투찰 금액 원");
+    const where=(rate)=>rate<r.low?"과거 낙찰보다 낮은 쪽입니다. 낙찰선보다 아래라 최저가 방식이면 유리할 수 있지만 낙찰하한율 미달로 탈락할 수 있습니다.":rate>r.high?"과거 낙찰보다 높은 쪽입니다. 낙찰 가능성이 낮을 수 있습니다.":rate<=r.median?"과거 낙찰이 몰린 구간의 낮은 절반입니다.":"과거 낙찰이 몰린 구간의 높은 절반입니다.";
+    const update=(from)=>{
+      let rate=null;
+      if(from==="rate"&&rateInput.value)rate=Number(rateInput.value);
+      if(from==="amount"&&amountInput.value&&base>0)rate=Number(amountInput.value)/base*100;
+      if(rate==null||!Number.isFinite(rate)){out.textContent=base>0?"투찰률 또는 금액을 넣으면 위치를 알려드립니다.":"기준 금액이 없어 투찰률만 입력할 수 있습니다.";return;}
+      if(from==="rate"&&base>0)amountInput.value=Math.round(base*rate/100);
+      if(from==="amount")rateInput.value=rate.toFixed(2);
+      out.textContent=`투찰률 ${pct(rate)}${base>0?" · "+money(Math.round(base*rate/100)):""} — ${where(rate)} 낙찰을 보장하는 판단은 아닙니다.`;
+    };
+    rateInput.oninput=()=>update("rate");amountInput.oninput=()=>update("amount");
+    const l1=el("label","투찰률 (%)"),l2=el("label",base>0?"투찰 금액 (원)":"투찰 금액 (기준 금액 없음)");
+    l1.append(rateInput);l2.append(amountInput);amountInput.disabled=!(base>0);
+    box.append(el("strong","내가 쓸 가격이 어디쯤인지 보기"),l1,l2,out);if(hint)box.append(el("small",hint));update("none");return box;
+  }
+  function renderBidGuide(root,row,d){
+    const r=d.reference_range,base=Number(row.estimate_ex_vat)||0,section=el("section",null,"bid-guide");
+    section.append(el("h3","투찰가 안내"));
+    if(!r){section.append(el("p","같은 낙찰방식의 비교할 과거 낙찰이 10건 미만이라 투찰 범위를 내지 않습니다. 자료가 쌓이면 자동으로 채워집니다. 급하면 ‘투찰가 찾기’에서 비슷한 품목명으로 직접 찾아볼 수 있습니다.","notice"));root.append(section);return;}
+    const test=snapshot?.reference_backtest?.by_tier?.[r.tier];
+    section.append(el("p",`비슷한 과거 낙찰 ${r.count}건에서 낙찰률은 ${pct(r.low)} ~ ${pct(r.high)}에 몰렸고 가운데 값은 ${pct(r.median)}였습니다.`));
+    const amount=rangeMoney(base,r);
+    if(amount)section.append(el("strong",`추정가격 기준 대략 ${amount}`),el("small","공고의 추정가격(세금 별도)에 낙찰률을 곱한 값입니다. 실제 기준인 예정가격은 개찰 때 정해지므로 몇 % 차이 날 수 있습니다."));
+    else section.append(el("p","이 공고는 추정가격이 없어 금액으로 바꾸지 않았습니다. 낙찰률만 참고하세요.","muted"));
+    if(d.bid_range)section.append(el("p",`참가한 업체 전체의 투찰률은 ${pct(d.bid_range.low)} ~ ${pct(d.bid_range.high)}에 분포했습니다(투찰 ${d.bid_range.count}건, 가운데 ${pct(d.bid_range.median)}). 낙찰자만 본 위 범위보다 넓은 것이 정상입니다.`,"muted"));
+    section.append(el("small",`근거: ${snapshot?.reference_tiers?.[r.tier]||r.tier}. ${test?`같은 방식으로 과거를 되짚어 보니 실제 낙찰률이 이 범위 안에 든 비율은 ${Math.round(test.hit_rate*100)}%였습니다(${test.cases}건).`:"이 근거 단계는 검증 건수가 부족합니다."}`));
+    section.append(bidCalculator(base,r,"계산은 이 화면 안에서만 이루어지고 저장되지 않습니다."),el("p",snapshot?.reference_note||"낙찰자 한 곳의 공식 낙찰률 분포입니다. 낙찰 확률을 뜻하지 않습니다.","notice"));
+    root.append(section);
+  }
+  let finderQuery={q:"",inst:"",amount:""};
+  async function renderFinder(){
+    const root=clear($("#finder"));
+    root.append(el("p","품목 이름이나 기관을 넣으면 과거 낙찰에서 낙찰률이 어디에 몰렸는지 낙찰방식별로 보여줍니다. 공고가 아직 없어도 쓸 수 있습니다.","muted"));
+    const form=el("div",null,"data-card intake-form"),q=el("input"),inst=el("input"),amount=el("input");
+    q.placeholder="품목명 (예: 전력량계, 노트북 등)";inst.placeholder="기관명 (선택, 예: 한국전력)";amount.placeholder="예상 기준 금액 원, 세금 별도 (선택)";amount.type="number";
+    q.value=finderQuery.q;inst.value=finderQuery.inst;amount.value=finderQuery.amount;
+    for(const [label,input] of [["품목명",q],["기관 (선택)",inst],["기준 금액 (선택)",amount]]){const l=el("label",label);l.append(input);form.append(l);}
+    const go=el("button","찾기","primary"),result=el("div");form.append(go);root.append(form,result);
+    const run=async()=>{
+      finderQuery={q:q.value,inst:inst.value,amount:amount.value};
+      clear(result);const words=q.value.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
+      if(!words.length){result.append(el("p","품목명을 한 단어 이상 입력하세요.","muted"));return;}
+      const wait=el("p","과거 낙찰자료 불러오는 중…","muted");result.append(wait);
+      try{await loadHistory();}catch(e){wait.textContent=e.message;return;}
+      wait.remove();
+      const instWords=inst.value.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
+      const rows=(snapshot.history_index||[]).filter(r=>{const t=String(r.title||"").normalize("NFKC").toLowerCase(),i=String(r.institution||"").normalize("NFKC").toLowerCase();return words.every(w=>t.includes(w))&&instWords.every(w=>i.includes(w))&&rateOf(r)!=null;});
+      if(!rows.length){result.append(el("p","맞는 과거 낙찰이 없습니다. 더 짧은 품목명으로 다시 찾아보세요. 계량기처럼 나라장터에서 경쟁입찰로 거의 사지 않는 품목은 자료가 없을 수 있습니다.","notice"));return;}
+      const base=Number(amount.value)||0,groups=new Map();
+      for(const r of rows){const k=String(r.award_method||"낙찰방식 미확인").split("-")[0];if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}
+      result.append(el("p",`과거 낙찰 ${rows.length}건을 찾았습니다.`));
+      for(const [method,list] of [...groups].sort((a,b)=>b[1].length-a[1].length)){
+        const box=el("div",null,"data-card"),rates=list.map(rateOf);
+        box.append(el("strong",`${method} · ${list.length}건`));
+        if(list.length>=10){const g=rangeOf(rates);
+          box.append(el("p",`낙찰률 ${pct(g.low)} ~ ${pct(g.high)} (가운데 ${pct(g.median)})`));
+          const m=rangeMoney(base,g);if(m)box.append(el("p",`기준 금액 대비 대략 ${m}`));
+          if(base>0)box.append(bidCalculator(base,g));
+        }else box.append(el("p",`건수가 10건 미만이라 범위를 내지 않습니다. 아래 사례만 참고하세요.`,"muted"));
+        const detail=el("details");detail.append(el("summary","최근 사례 보기"));
+        for(const r of [...list].sort((a,b)=>String(b.awarded_at||"").localeCompare(String(a.awarded_at||""))).slice(0,8))detail.append(el("p",`${String(r.awarded_at||"").slice(0,10)} · ${r.title||"공고명 미확인"} · ${r.institution||"기관 미확인"} · 낙찰률 ${pct(rateOf(r))}${r.participant_count?` · 참가 ${r.participant_count}곳`:""}`));
+        box.append(detail);result.append(box);
+      }
+      result.append(el("p",snapshot?.reference_note||"낙찰자 한 곳의 공식 낙찰률 분포입니다.","notice"),el("small","제목에 단어가 들어간 공고를 모은 것이라 규격이 다른 물품이 섞일 수 있습니다. 공고 상세에서 규격을 확인하세요.","muted"));
+    };
+    go.onclick=run;for(const i of [q,inst,amount])i.onkeydown=(e)=>{if(e.key==="Enter")run();};
+    if(finderQuery.q)run();
   }
   function renderSpecification(root,d) {
     const box=el("details",null,"spec-fields");box.append(el("summary","비교할 제품·규격 확인"),el("p","투찰 전에도 모델을 등록할 수 있습니다. 같은 규격 식별값을 쓰면 과거 낙찰가와 더 정확하게 연결됩니다.","muted"));

@@ -9,8 +9,8 @@
       content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>더라온 · 입찰 검토실</title>
-    <link rel="stylesheet" href="./styles.css?v=d9edeabde486f21e" />
-    <script defer src="./app.js?v=a0d3babb00cd341e"></script>
+    <link rel="stylesheet" href="./styles.css?v=1578b90807d4909f" />
+    <script defer src="./app.js?v=0f26f507a8104356"></script>
   </head>
   <body>
     <section id="login">
@@ -37,6 +37,7 @@
         <div class="brand">THE LAON<small>입찰 검토실</small></div>
         <nav>
           <button data-tab="work" class="active">입찰 검토</button>
+          <button data-tab="finder">투찰가 찾기</button>
           <button data-tab="feedback">투찰·결과 기록</button>
           <button data-tab="sources">수집 상태</button>
           <details id="admin-tools"><summary>상세 관리</summary>
@@ -135,6 +136,7 @@
           <p id="feedback-error" role="alert"></p>
           <div id="feedback-ready" class="notice" hidden><strong>아직 저장되지 않았습니다.</strong><p>GitHub에서 제출하면 저장됩니다. 완료 후 ‘최신 자료 확인’을 누르세요.</p><a id="feedback-save" target="_blank" rel="noopener noreferrer">GitHub 저장 창 열기 →</a><details><summary>직접 실행용 자료</summary><textarea id="feedback-packet" readonly rows="7" aria-label="투찰 기록 반입 자료"></textarea></details></div>
         </section>
+        <section id="finder" hidden></section>
         <section id="sources" hidden></section>
         <section id="model" hidden></section>
         <section id="policy" hidden></section>
