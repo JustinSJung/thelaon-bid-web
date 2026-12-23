@@ -244,12 +244,15 @@
     renderFeedback();
     if (selected) showDetail(selected);
   }
+  const ITEMS={power:/전력량계|적산전력계|전자식전력량|계량기.*전력|전력.*계량기/,water:/수도미터|수도계량|수도용.*계량기|워터미터|수도.*계량기|계량기.*수도/};
+  const matchItem=(r,k)=>ITEMS[k].test([r.title,...(r.market_models||[])].join(' '));
   function renderRows() {
     if (!snapshot) return;
     const search = $("#search").value.toLocaleLowerCase(),
       stage = $("#stage").value;
     const rows = currentRows().filter(
       (r) =>
+        ($("#item-filter").value==="all"||matchItem(r,$("#item-filter").value)) &&
         ($("#price-filter").value!=="has"||r.market_price_count>0) &&
         ($("#source-filter").value === "all" || ($("#source-filter").value === "power" ? r.power_sector : r.source_system === "ALIO API")) &&
         (stage === "all" ||
@@ -807,6 +810,7 @@
     renderRows();
   };
   $("#price-filter").onchange = () => { offset = 0; renderRows(); };
+  $("#item-filter").onchange = () => { offset = 0; renderRows(); };
   $("#source-filter").onchange = () => { offset = 0; renderRows(); };
   $("#stage").onchange = () => {
     offset = 0;
