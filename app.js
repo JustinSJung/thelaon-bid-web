@@ -1045,6 +1045,7 @@
     const amount=rangeMoney(base,r);
     if(amount)section.append(el("strong",`추정가격 기준 대략 ${amount}`),el("small","공고의 추정가격(세금 별도)에 낙찰률을 곱한 값입니다. 실제 기준인 예정가격은 개찰 때 정해지므로 몇 % 차이 날 수 있습니다."));
     else section.append(el("p","이 공고는 추정가격이 없어 금액으로 바꾸지 않았습니다. 낙찰률만 참고하세요.","muted"));
+    if(d.ml_range)section.append(el("p",`전체 낙찰 자료 ${d.ml_range.rows.toLocaleString()}건으로 학습한 ML 참고값: ${pct(d.ml_range.low)} ~ ${pct(d.ml_range.high)}(가운데 ${pct(d.ml_range.median)}). 시간순 검증에서 통계 범위보다 가운데 값 오차가 작았습니다. 낙찰 확률이 아니라 낙찰률 범위입니다.`,"muted"));
     if(d.bid_range)section.append(el("p",`참가한 업체 전체의 투찰률은 ${pct(d.bid_range.low)} ~ ${pct(d.bid_range.high)}에 분포했습니다(투찰 ${d.bid_range.count}건, 가운데 ${pct(d.bid_range.median)}). 낙찰자만 본 위 범위보다 넓은 것이 정상입니다.`,"muted"));
     section.append(el("small",`근거: ${snapshot?.reference_tiers?.[r.tier]||r.tier}. ${test?`같은 방식으로 과거를 되짚어 보니 실제 낙찰률이 이 범위 안에 든 비율은 ${Math.round(test.hit_rate*100)}%였습니다(${test.cases}건).`:"이 근거 단계는 검증 건수가 부족합니다."}`));
     section.append(bidCalculator(base,r,"계산은 이 화면 안에서만 이루어지고 저장되지 않습니다."),el("p",snapshot?.reference_note||"낙찰자 한 곳의 공식 낙찰률 분포입니다. 낙찰 확률을 뜻하지 않습니다.","notice"));
