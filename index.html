@@ -9,22 +9,22 @@
       content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>더라온 · 입찰 검토실</title>
-    <link rel="stylesheet" href="./styles.css?v=1578b90807d4909f" />
-    <script defer src="./app.js?v=aea22bde86d4ae74"></script>
+    <link rel="stylesheet" href="./styles.css?v=0c8b17d4bcfabdb9" />
+    <script defer src="./app.js?v=17ef59702fabb792"></script>
   </head>
   <body>
     <section id="login">
       <form id="login-form">
         <div class="eyebrow">THE LAON · PROCUREMENT</div>
-        <h1>오늘, 어떤 입찰부터<br />검토할까요?</h1>
-        <p>공고의 참가조건부터 공급원가와 투찰 검토까지.</p>
+        <h1>더라온 입찰 도우미</h1>
+        <p>공고를 고르면, 비슷한 과거 낙찰을 바탕으로 참고 투찰금액을 보여드립니다.</p>
         <label
           >웹 접속 암호<input
             id="password"
             type="password"
             autocomplete="current-password"
             required /></label
-        ><button class="primary" id="unlock">검토실 열기 →</button>
+        ><button class="primary" id="unlock">열기 →</button>
         <p id="login-status" role="status" aria-live="polite"></p>
         <p id="login-error" role="alert"></p>
         <small
@@ -34,50 +34,45 @@
     </section>
     <div id="app" hidden>
       <aside>
-        <div class="brand">THE LAON<small>입찰 검토실</small></div>
+        <div class="brand">THE LAON<small>입찰 도우미</small></div>
         <nav>
-          <button data-tab="work" class="active">입찰 검토</button>
-          <button data-tab="finder">투찰가 찾기</button>
-          <button data-tab="feedback">투찰·결과 기록</button>
-          <button data-tab="sources">수집 상태</button>
-          <details id="admin-tools"><summary>상세 관리</summary>
-            <button data-tab="model">과거 낙찰 · ML</button>
+          <button data-tab="work" class="active">입찰 공고</button>
+          <button data-tab="finder">투찰가 계산</button>
+          <button data-tab="feedback">내 투찰 기록</button>
+          <details id="admin-tools"><summary>더보기</summary>
+            <button data-tab="sources">자료 수집 상태</button>
+            <button data-tab="model">과거 낙찰 자료</button>
             <button data-tab="policy">사업 기준</button>
-            <button data-tab="intake">공고 직접 반입</button>
+            <button data-tab="intake">한전 공고 직접 넣기</button>
           </details>
         </nav>
         <div class="aside-note">
-          근거가 있는 가격 판단
-          <p>공고 → 참가조건 → 공급원가 → 투찰 검토</p>
           <button id="logout">잠그기</button>
         </div>
       </aside>
       <main>
         <header>
           <div>
-            <div class="eyebrow">PUBLIC PROCUREMENT INTELLIGENCE</div>
-            <h1 id="page-title">오늘의 검토 순서</h1>
+            <h1 id="page-title">입찰 공고</h1>
             <p id="snapshot-time"></p>
           </div>
-          <button id="reload">최신 자료 확인 ↻</button>
+          <button id="reload">새로고침 ↻</button>
         </header>
-        <div id="freshness" class="notice"></div>
-        <div id="metrics" class="metrics"></div>
         <section id="work">
-          <p class="muted">
-            검토 순서는 준비된 근거에 따릅니다. 시장가격·낙찰가·이익이 확인되지
-            않은 공고는 수익성 추천으로 표시하지 않습니다.
-          </p>
+          <div id="freshness" class="notice"></div>
+          <div id="metrics" class="metrics"></div>
           <div class="toolbar">
-            <input
-              id="search"
-              placeholder="품목·기관·공고번호 검색"
-              aria-label="공고 검색"
-            /><select id="stage" aria-label="검토 단계">
-              <option value="active">마감·제외 빼고 전체</option>
-              <option value="all">저장된 전체 공고</option></select
-            ><select id="source-filter" aria-label="수집 경로"><option value="all">모든 수집 경로</option><option value="power">ALIO 전력기관</option><option value="alio">ALIO 전체</option></select><select id="item-filter" aria-label="품목 필터"><option value="all">모든 품목</option><option value="power">전력량계</option><option value="water">수도계량기</option></select><select id="price-filter" aria-label="가격자료 필터"><option value="all">가격자료 전체</option><option value="has">가격자료 있는 공고</option></select><span id="count"></span>
+            <input id="search" type="search" placeholder="품목·기관·공고번호 검색" aria-label="공고 검색" />
+            <select id="item-filter" aria-label="품목"><option value="all">모든 품목</option><option value="power">전력량계</option><option value="water">수도계량기</option></select>
+            <select id="sort" aria-label="정렬"><option value="deadline">마감 빠른 순</option><option value="newest">새로 올라온 순</option><option value="amount">금액 큰 순</option></select>
           </div>
+          <details class="more-filters"><summary>조건 더 고르기</summary><div class="toolbar">
+            <select id="due-filter" aria-label="마감일"><option value="all">모든 마감일</option><option value="3">3일 안에 마감</option><option value="7">7일 안에 마감</option></select>
+            <select id="price-filter" aria-label="참고 자료"><option value="all">참고 투찰가 상관없이</option><option value="guide">참고 투찰가 있는 공고</option><option value="has">판매가격 자료 있는 공고</option></select>
+            <select id="source-filter" aria-label="공고 출처"><option value="all">모든 출처</option><option value="power">전력기관(ALIO)</option><option value="alio">공공기관 공시(ALIO)</option></select>
+            <select id="stage" aria-label="진행 단계"><option value="active">마감 전 공고</option><option value="all">마감된 공고도 보기</option></select>
+          </div></details>
+          <p class="list-count"><span id="count"></span><button id="reset-filters" type="button" hidden>조건 지우기</button></p>
           <div class="work-grid">
             <div class="panel">
               <div id="rows"></div>
@@ -88,39 +83,35 @@
             </div>
             <article id="detail" class="panel">
               <div class="empty">
-                <h2>공고를 선택하세요</h2>
-                <p>
-                  검토 순서의 이유와 다음 할 일,<br />확인된 가격 근거를
-                  보여드립니다.
-                </p>
+                <h2>공고를 눌러보세요</h2>
+                <p>얼마에 투찰하면 좋을지 참고할 금액과<br />참여 전에 확인할 점을 보여드립니다.</p>
               </div>
             </article>
           </div>
         </section>
         <section id="feedback" hidden>
-          <h2>우리의 투찰과 실제 결과</h2>
-          <p class="muted">먼저 투찰한 공고를 찾아 선택하세요. 우리 기록은 결과가 나오면 갱신하고, 다른 업체의 낙찰자료는 ‘과거 낙찰 · ML’에서 비교합니다.</p>
-          <label class="notice-search">기록할 공고 찾기<input id="feedback-search" type="search" placeholder="공고명, 공고번호, 발주기관" autocomplete="off"></label>
+          <p class="muted">투찰한 뒤 금액을 남겨두고, 개찰이 끝나면 결과를 고쳐주세요. 이 기록이 쌓여야 더라온에 맞는 투찰가를 배울 수 있습니다.</p>
+          <label class="notice-search">투찰한 공고 찾기<input id="feedback-search" type="search" placeholder="공고명, 공고번호, 발주기관" autocomplete="off"></label>
           <p id="feedback-count" class="muted"></p><div id="feedback-candidates"></div>
-          <h3>저장된 우리 투찰 기록</h3>
+          <h3>저장된 기록</h3>
           <div id="feedback-list"></div>
           <form id="feedback-form" class="data-card intake-form" hidden>
             <h3 id="feedback-title"></h3><div id="feedback-context" class="wide notice"></div>
             <input name="opportunity_id" type="hidden"><input name="revision" type="hidden">
-            <label>실제 투찰금액 (원)<input name="own_bid_amount" type="number" min="1" step="any" required></label>
-            <label>실제 투찰 일시<input name="submitted_at" type="datetime-local" required></label>
-            <label>진행 상태<select name="status"><option value="submitted">투찰 완료 · 결과 대기</option><option value="won">낙찰 성공</option><option value="lost">미낙찰</option><option value="invalid">무효 · 자격 탈락</option><option value="no_award">유찰</option><option value="cancelled">공고 취소</option><option value="withdrawn">투찰 철회</option></select></label>
-            <label>입력 금액의 부가세<select name="vat_basis"><option value="unverified">아직 확인하지 않음</option><option value="included">부가세 포함</option><option value="excluded">부가세 별도</option></select></label>
-            <label id="feedback-tax" hidden>확인한 부가세율 (10%는 0.1)<input name="vat_rate" type="number" min="0" max="0.99" step="any"></label>
-            <fieldset id="feedback-result" hidden><legend>공식 개찰결과</legend><p class="muted">아직 모르는 금액·주소는 비워두세요. 공식 결과를 대조한 자료만 학습에 사용합니다.</p>
-              <label>실제 낙찰금액 (원)<input name="winning_amount" type="number" min="1" step="any"></label>
+            <label>내가 투찰한 금액 (원)<input name="own_bid_amount" type="number" min="1" step="any" required></label>
+            <label>투찰한 날짜·시간<input name="submitted_at" type="datetime-local" required></label>
+            <label>결과<select name="status"><option value="submitted">아직 결과를 기다리는 중</option><option value="won">낙찰됐어요</option><option value="lost">떨어졌어요</option><option value="invalid">무효 · 자격 탈락</option><option value="no_award">유찰</option><option value="cancelled">공고 취소</option><option value="withdrawn">투찰 철회</option></select></label>
+            <label>부가세가 포함된 금액인가요?<select name="vat_basis"><option value="unverified">잘 모르겠어요</option><option value="included">네, 포함입니다</option><option value="excluded">아니요, 별도입니다</option></select></label>
+            <label id="feedback-tax" hidden>부가세율 (10%면 0.1)<input name="vat_rate" type="number" min="0" max="0.99" step="any"></label>
+            <fieldset id="feedback-result" hidden><legend>개찰 결과</legend><p class="muted">모르는 칸은 비워두세요. 공식 결과와 맞춰 본 기록만 학습에 씁니다.</p>
+              <label>낙찰된 금액 (원)<input name="winning_amount" type="number" min="1" step="any"></label>
               <label>개찰결과 일시<input name="awarded_at" type="datetime-local"></label>
               <label>개찰결과 원문 주소<input name="result_source" type="url" placeholder="https://"></label>
               <label>낙찰 업체명 (선택)<input name="winner_name" maxlength="200"></label>
               <label><input name="result_verified" type="checkbox">공식 결과와 금액을 대조했습니다</label>
             </fieldset>
-            <label>확인한 사람<input name="reviewer" maxlength="100" placeholder="담당자 이름"></label>
-            <details><summary>규격·원가·미낙찰 사유 등 상세 입력</summary>
+            <label id="feedback-reviewer" hidden>확인한 사람<input name="reviewer" maxlength="100" placeholder="담당자 이름"></label>
+            <details><summary>규격·메모 추가 (선택)</summary>
               <p class="muted">투찰 시점에 확인한 규격은 학습에 활용합니다. 과거 시점의 자료를 임의로 만들어 학습하지 않습니다.</p>
               <label>동일 규격 식별값<input name="product_key" placeholder="제조사 / 모델 / 주요 규격"></label>
               <label>모델<input name="manufacturer_model"></label>
@@ -130,11 +121,11 @@
               <label><input name="fields_verified" type="checkbox">원문에서 동일 규격·수량·총액·부가세 별도 기준을 확인했습니다</label>
               <label>결과 사유·메모<textarea name="reason" maxlength="1000" rows="3"></textarea></label>
             </details>
-            <button class="primary" type="submit">GitHub에서 저장하기</button>
-            <p class="muted">다음 GitHub 창에서 ‘Submit new issue’를 누르면 비공개 저장·검증·웹 갱신이 실행됩니다. 키나 비밀번호를 입력하지 마세요.</p>
+            <button class="primary" type="submit">저장하기</button>
+            <p class="muted">새 창(GitHub)이 열리면 초록색 버튼(Create 또는 Submit new issue)을 한 번 눌러야 저장됩니다. GitHub 로그인이 필요합니다.</p>
           </form>
           <p id="feedback-error" role="alert"></p>
-          <div id="feedback-ready" class="notice" hidden><strong>아직 저장되지 않았습니다.</strong><p>GitHub에서 제출하면 저장됩니다. 완료 후 ‘최신 자료 확인’을 누르세요.</p><a id="feedback-save" target="_blank" rel="noopener noreferrer">GitHub 저장 창 열기 →</a><details><summary>직접 실행용 자료</summary><textarea id="feedback-packet" readonly rows="7" aria-label="투찰 기록 반입 자료"></textarea></details></div>
+          <div id="feedback-ready" class="notice" hidden><strong>아직 저장 전입니다. 한 단계 남았습니다.</strong><p>새로 열린 GitHub 창에서 초록색 버튼을 눌러주세요. 몇 분 뒤 ‘새로고침’을 누르면 기록이 보입니다.</p><a id="feedback-save" target="_blank" rel="noopener noreferrer">저장 창이 안 열렸다면 여기를 누르세요 →</a><details><summary>직접 실행용 자료</summary><textarea id="feedback-packet" readonly rows="7" aria-label="투찰 기록 반입 자료"></textarea></details></div>
         </section>
         <section id="finder" hidden></section>
         <section id="sources" hidden></section>
@@ -272,8 +263,7 @@
           </div>
         </section>
         <footer>
-          분석 조회 및 공고 반입 자료 준비 · 자료 생성 이후 수정·취소 여부는
-          원문 확인 · 견적·검토 입력은 기존 편집 워크벤치에서 진행합니다.
+          참고용 자료입니다. 공고가 수정되거나 취소될 수 있으니 투찰 전에 원문을 꼭 확인하세요.
         </footer>
       </main>
     </div>

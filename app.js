@@ -23,7 +23,7 @@
           dateStyle: "short",
           timeStyle: "short",
           timeZone: "Asia/Seoul",
-        }).format(new Date(value)) + " KST"
+        }).format(new Date(value))
       : "확인 필요";
   const b64 = (s) => {
     const binary = atob(s), bytes = new Uint8Array(binary.length);
@@ -184,58 +184,35 @@
     });
   }
   function render() {
-    $("#snapshot-time").textContent =
-      "분석 자료 생성 " + date(snapshot.generated_at);
+    $("#snapshot-time").textContent = date(snapshot.generated_at) + " 기준 자료";
     const age = Date.now() - Date.parse(snapshot.generated_at);
     const failed = snapshot.source_health.filter(
       (r) =>
         r.status !== "success" ||
         !Number.isFinite(Date.parse(r.started_at)) ||
-        Date.now() - Date.parse(r.started_at) > 86400000,
+        Date.now() - Date.parse(r.started_at) > 86400000 * 2,
     );
-    const n = $("#freshness");
-    n.className =
-      "notice" + (failed.length || age > 86400000 ? " warning" : "");
-    n.textContent =
-      (age > 86400000 ? "24시간 이상 지난 자료입니다. " : "") +
-      (failed.length
-        ? failed.length +
-          "개 자료에 수집 실패 또는 최근 24시간 수집 기록 부재가 있습니다. "
-        : "") +
-      "원문·첨부·공급 견적을 확인한 공고만 투찰 검토 대상으로 판단합니다.";
-    const rows = currentRows(),
-      metrics = clear($("#metrics"));
-    for (const [label, count, note] of [
-      [
-        "검토 중 공고",
-        rows.filter((r) => r.stage !== "excluded").length,
-        "마감·확인된 제외 사유 제외",
-      ],
-      [
-        "투찰 검토 후보",
-        rows.filter((r) => r.stage === "bid_review").length,
-        "자료 생성 시점의 근거 기준",
-      ],
-      ["공급 견적 기록", snapshot.overview.quotes, "유효성 검토와는 별도"],
-      ["과거 낙찰 기록", snapshot.overview.history, "금액·규격 검토 후 비교"],
+    const kepco = failed.filter((r) => /^kepco/i.test(r.stream || "")), others = failed.length - kepco.length;
+    const n = clear($("#freshness")), old = age > 86400000 * 1.5;
+    n.hidden = !old && !failed.length;
+    n.className = "notice" + (old || others ? " warning" : "");
+    if (old) n.append(el("p", "자료가 하루 넘게 갱신되지 않았습니다. 새 공고가 빠져 있을 수 있습니다."));
+    if (kepco.length) n.append(el("p", "한전 전자조달(SRM) 공고는 자동으로 받아오지 못하고 있습니다. 한전 입찰은 SRM에서 직접 확인하세요."));
+    if (others) n.append(el("p", "일부 기관의 자료를 받지 못했습니다."));
+    if (failed.length) { const b = el("button", "자세히", "text-button"); b.onclick = () => switchTab("sources"); n.append(b); }
+    const rows = currentRows(), open = rows.filter((r) => r.stage !== "excluded"), root = clear($("#metrics"));
+    for (const [label, count, item, due] of [
+      ["마감 전 공고", open.length, "all", "all"],
+      ["3일 안에 마감", open.filter((r) => dueWithin(r, 3)).length, "all", "3"],
+      ["전력량계", open.filter((r) => matchItem(r, "power")).length, "power", "all"],
+      ["수도계량기", open.filter((r) => matchItem(r, "water")).length, "water", "all"],
     ]) {
-      const c = el("div", null, "metric");
-      c.append(
-        el("span", label),
-        el("strong", count.toLocaleString()),
-        el("small", note),
-      );
-      metrics.append(c);
+      const b = el("button", null, "metric");
+      b.type = "button";
+      b.append(el("span", label), el("strong", count.toLocaleString() + "건"));
+      b.onclick = () => { resetFilters(); $("#item-filter").value = item; $("#due-filter").value = due; renderRows(); };
+      root.append(b);
     }
-    const stage = $("#stage"),
-      prior = stage.value;
-    while (stage.options.length > 2) stage.remove(2);
-    snapshot.worklist.stages.forEach((s) => {
-      const o = el("option", s.title);
-      o.value = s.id;
-      stage.append(o);
-    });
-    stage.value = prior;
     renderRows();
     renderSources();
     showAIStatus();
@@ -246,82 +223,117 @@
   }
   const ITEMS={power:/전력량계|적산전력계|전자식전력량|계량기.*전력|전력.*계량기/,water:/수도미터|수도계량|수도용.*계량기|워터미터|수도.*계량기|계량기.*수도/};
   const matchItem=(r,k)=>ITEMS[k].test([r.title,...(r.market_models||[])].join(' '));
+  // The deadline that matters next: whichever of application / bid closing is still ahead and comes first.
+  function nextDeadline(r) {
+    const now = Date.now(), found = [["참가신청", r.application_deadline], ["투찰", r.bid_deadline]]
+      .map(([label, v]) => ({ label, at: Date.parse(v) })).filter((d) => d.at > now).sort((a, b) => a.at - b.at);
+    if (found.length) return found[0];
+    return r.bid_end_date ? { label: "투찰", at: Date.parse(r.bid_end_date + "T23:59:59+09:00"), dayOnly: true } : null;
+  }
+  const kstDays = (ms) => Math.floor((ms + 9 * 3600000) / 86400000);
+  function dueWithin(r, days) { const d = nextDeadline(r); return !!d && kstDays(d.at) - kstDays(Date.now()) <= days; }
+  function dueBadge(r) {
+    if (r.stage === "excluded") return el("span", "마감", "badge");
+    const d = nextDeadline(r);
+    if (!d) return el("span", "마감일 확인 필요", "badge");
+    const left = kstDays(d.at) - kstDays(Date.now());
+    return el("span", d.label + (left <= 0 ? " 오늘 마감" : " D-" + left), "badge" + (left <= 1 ? " urgent" : left <= 3 ? " warn" : ""));
+  }
+  const shortWon = (v) => {
+    v = Math.round(Number(v)); if (!(v > 0)) return "";
+    if (v < 10000) return v.toLocaleString() + "원";
+    if (v >= 1e12) return (v / 1e12).toFixed(1).replace(/\.0$/, "") + "조원";
+    const man = Math.round(v / 10000), eok = Math.floor(man / 10000), rest = man % 10000;
+    return (eok ? eok.toLocaleString() + "억" + (rest ? " " : "") : "") + (rest || !eok ? rest.toLocaleString() + "만" : "") + "원";
+  };
+  // What decides the winner, in plain words. "price" false means a price guide alone cannot settle it.
+  const METHODS = [
+    [/^수의시담\(2인/, true, "여러 업체 견적 비교", "지정된 업체들에게 견적을 받아 정하는 방식입니다. 누가 견적을 낼 수 있는지 공고문에서 확인하세요."],
+    [/^수의시담/, false, "정해진 업체와 협의", "이미 정해진 업체와 가격을 협의하는 방식이라, 새로 참여하기 어려울 수 있습니다."],
+    [/^협상/, false, "제안서 평가", "제안서(기술) 점수와 가격을 함께 봅니다. 가격만 잘 써서 이기는 입찰이 아닙니다."],
+    [/^경쟁적대화|^종합낙찰/, false, "종합 평가", "가격 말고 다른 항목도 함께 평가합니다. 가격만으로 정해지지 않습니다."],
+    [/^다수공급자/, false, "쇼핑몰 단가 계약", "나라장터 쇼핑몰에 단가를 등록하는 계약입니다. 일반 가격 경쟁 입찰과 다릅니다."],
+    [/^적격심사/, true, "낮은 가격부터 심사", "가격이 낮은 업체부터 자격을 심사해, 통과하면 낙찰됩니다. 공고문의 ‘낙찰하한율’보다 낮게 쓰면 떨어집니다."],
+    [/^제한적최저가/, true, "하한선 위 최저가", "공고문의 ‘낙찰하한율’ 이상에서 가장 낮게 쓴 업체가 낙찰됩니다. 하한율보다 낮으면 떨어집니다."],
+    [/^소액수의/, true, "견적 비교", "여러 업체의 견적을 비교하는 소액 구매입니다. 공고문의 하한율 이상에서 가장 낮은 견적이 유리합니다."],
+    [/^최저가/, true, "최저가 낙찰", "예정가격 안에서 가장 낮게 쓴 업체가 낙찰됩니다. 손해 보지 않는 선을 먼저 정하세요."],
+    [/^규격가격동시|^2단계/, true, "규격 통과 후 최저가", "규격 심사를 통과한 업체 중 가장 낮은 가격이 낙찰됩니다. 규격이 맞는지부터 확인하세요."],
+  ];
+  function methodOf(r) {
+    const name = String(r.award_method || "").split("-")[0], hit = METHODS.find(([p]) => p.test(name));
+    return hit ? { name, price: hit[1], short: hit[2], text: hit[3] } : { name, price: true, short: "", text: name ? "공고문에서 낙찰자를 정하는 방법을 확인하세요." : "낙찰자를 정하는 방식이 자료에 없습니다. 공고문에서 확인하세요." };
+  }
+  const guideAmount = (r) => r.guide?.basis ? r.guide.basis * r.guide.mid / 100 : null;
+  function resetFilters() {
+    for (const s of ["#item-filter", "#due-filter", "#price-filter", "#source-filter"]) $(s).value = "all";
+    $("#stage").value = "active"; $("#search").value = ""; offset = 0;
+  }
   function renderRows() {
     if (!snapshot) return;
-    const search = $("#search").value.toLocaleLowerCase(),
-      stage = $("#stage").value;
+    const search = $("#search").value.trim().toLocaleLowerCase(), stage = $("#stage").value,
+      item = $("#item-filter").value, due = $("#due-filter").value, price = $("#price-filter").value, source = $("#source-filter").value;
     const rows = currentRows().filter(
       (r) =>
-        ($("#item-filter").value==="all"||matchItem(r,$("#item-filter").value)) &&
-        ($("#price-filter").value!=="has"||r.market_price_count>0) &&
-        ($("#source-filter").value === "all" || ($("#source-filter").value === "power" ? r.power_sector : r.source_system === "ALIO API")) &&
-        (stage === "all" ||
-          (stage === "active" ? r.stage !== "excluded" : r.stage === stage)) &&
-        [r.title, r.institution, r.notice_no,...(r.market_models||[])]
-          .join(" ")
-          .toLocaleLowerCase()
-          .includes(search),
+        (stage === "all" || r.stage !== "excluded") &&
+        (item === "all" || matchItem(r, item)) &&
+        (due === "all" || (r.stage !== "excluded" && dueWithin(r, Number(due)))) &&
+        (price === "all" || (price === "has" ? r.market_price_count > 0 : guideAmount(r) > 0)) &&
+        (source === "all" || (source === "power" ? r.power_sector : r.source_system === "ALIO API")) &&
+        [r.title, r.institution, r.notice_no, ...(r.market_models || [])].join(" ").toLocaleLowerCase().includes(search),
     );
-    offset = Math.min(
-      offset,
-      Math.max(0, Math.floor((rows.length - 1) / 30) * 30),
-    );
+    const sort = $("#sort").value, amount = (r) => Number(r.budget_amount) || Number(r.estimate_ex_vat) || 0,
+      rank = new Map(rows.map((r) => [r, sort === "amount" ? -amount(r) : sort === "newest" ? -(Date.parse(r.published_at) || 0) : r.stage === "excluded" ? Infinity : nextDeadline(r)?.at ?? 8e15]));
+    rows.sort((a, b) => rank.get(a) === rank.get(b) ? 0 : rank.get(a) - rank.get(b));
+    offset = Math.min(offset, Math.max(0, Math.floor((rows.length - 1) / 30) * 30));
     $("#count").textContent = rows.length.toLocaleString() + "건";
-    $("#page").textContent =
-      (rows.length ? offset + 1 : 0) + "–" + Math.min(offset + 30, rows.length);
+    $("#reset-filters").hidden = !(search || stage !== "active" || [item, due, price, source].some((v) => v !== "all"));
+    $("#page").textContent = (rows.length ? offset + 1 : 0) + "–" + Math.min(offset + 30, rows.length);
     $("#previous").disabled = offset === 0;
     $("#next").disabled = offset + 30 >= rows.length;
     const root = clear($("#rows"));
     for (const row of rows.slice(offset, offset + 30)) {
-      const b = el(
-        "button",
-        null,
-        "tender" + (selected === row.id ? " selected" : ""),
-      );
+      const b = el("button", null, "tender" + (selected === row.id ? " selected" : "")), tags = el("span", null, "tags"), m = methodOf(row);
       b.dataset.id = row.id;
-      b.append(
-        el(
-          "span",
-          row.stage_title,
-          "badge" +
-            (row.stage === "bid_review"
-              ? " good"
-              : row.stage === "restriction_review"
-                ? " warn"
-                : ""),
-        ),
-        el("strong", row.title),
-        el(
-          "small",
-          (row.institution || "기관 확인 필요") + " · " + row.notice_no,
-        ),
-        el("p", row.next_action, "next"),
-        el(
-          "small",
-          "참가신청 " +
-            date(row.application_deadline) +
-            " / 투찰 " +
-            (row.bid_deadline ? date(row.bid_deadline) : row.bid_end_date ? row.bid_end_date + " (시각 미확인)" : "미확인"),
-        ),
-      );
-      if (row.manual_source) b.append(el("small", "수동 반입 · 원문 미검토"));
-      if(row.market_price_count)b.append(el("small",`판매가격 자료 ${row.market_price_count}건 · 공급확약 별도`,"badge"));
-      b.onclick = () => {
-        selected = row.id;
-        renderRows();
-        showDetail(row.id);
-      };
+      tags.append(dueBadge(row));
+      if (m.short) tags.append(el("span", m.short, "badge" + (m.price ? "" : " plain")));
+      if (row.stage === "restriction_review") tags.append(el("span", "참가조건 확인", "badge warn"));
+      b.append(tags, el("strong", row.title), el("small", row.institution || "기관 확인 필요"));
+      const prices = el("span", null, "row-prices"), money1 = amount(row), g = guideAmount(row);
+      prices.append(el("span", money1 ? "예산 " + shortWon(money1) : "예산 미공개"));
+      if (m.price && row.guide) prices.append(el("b", g ? "참고 투찰가 약 " + shortWon(g) : `참고 투찰률 약 ${pct(row.guide.mid)}`));
+      b.append(prices);
+      if (row.manual_source) b.append(el("small", "직접 넣은 공고 · 원문 확인 필요"));
+      b.onclick = () => openDetail(row.id);
       root.append(b);
     }
-    if (!rows.length)
-      root.append(
-        el(
-          "div",
-          "해당 조건의 공고가 없습니다. 수집 상태 또는 다른 검토 단계를 확인하세요.",
-          "empty",
-        ),
-      );
+    if (!rows.length) {
+      const box = el("div", null, "empty");
+      box.append(el("p", item === "power" ? "지금 올라온 전력량계 공고가 없습니다." : item === "water" ? "지금 올라온 수도계량기 공고가 없습니다." : "조건에 맞는 공고가 없습니다."));
+      if (item === "power") box.append(el("p", "한전 전자조달(SRM)에만 올라오는 공고는 여기에 나오지 않을 수 있습니다."));
+      if (item !== "all") { const go = el("button", "과거 낙찰로 투찰가 미리 계산해보기"); go.onclick = () => { finderQuery = { ...finderQuery, q: item === "power" ? "전력량계" : "수도 계량기" }; switchTab("finder"); }; box.append(go); }
+      root.append(box);
+    }
   }
+  const narrow = matchMedia("(max-width: 1100px)");
+  let listScroll = 0;
+  function openDetail(id) {
+    selected = id;
+    if (narrow.matches && !$("#app").classList.contains("reading")) {
+      listScroll = scrollY;
+      history.pushState({ detail: true }, "");
+      $("#app").classList.add("reading");
+    }
+    renderRows();
+    if (narrow.matches) scrollTo(0, 0); else $("#detail").scrollTop = 0;
+    showDetail(id);
+  }
+  function closeDetail() {
+    if (!$("#app").classList.contains("reading")) return;
+    $("#app").classList.remove("reading");
+    scrollTo(0, listScroll);
+  }
+  // The phone's back button returns to the list instead of leaving the page.
+  window.addEventListener("popstate", closeDetail);
   let detailsLoad=null,detailsAbort=null,detailsReady=false;
   async function loadDetails() {
     if(!snapshot||!snapshot.details_asset||detailsReady)return;
@@ -354,141 +366,90 @@
       if(entry.hint)access.append(el("small",entry.hint));root.append(access);
     }
   }
+  function copyButton(text, label) {
+    const b = el("button", label); b.type = "button";
+    b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.textContent = "복사했습니다"; } catch { b.textContent = text; } };
+    return b;
+  }
+  function fold(root, title) { const d = el("details", null, "fold"); d.append(el("summary", title)); root.append(d); return d; }
   async function showDetail(id) {
     const active=snapshot;selected=id;
+    const back=()=>{const b=el("button","← 목록으로","back");b.type="button";b.onclick=()=>history.back();return b;};
     if(snapshot?.details_asset&&!detailsReady){
-      const loading=clear($("#detail"));loading.append(el("p","공고 상세 불러오는 중…"));
-      try{await loadDetails();}catch(e){if(snapshot===active&&selected===id){clear(loading).append(el("p",e.message));const retry=el("button","상세 다시 열기");retry.onclick=()=>showDetail(id);loading.append(retry);}return;}
+      const loading=clear($("#detail"));loading.append(back(),el("p","공고 내용을 불러오는 중…"));
+      try{await loadDetails();}catch(e){if(snapshot===active&&selected===id){clear(loading).append(back(),el("p",e.message));const retry=el("button","다시 열기");retry.onclick=()=>showDetail(id);loading.append(retry);}return;}
       if(snapshot!==active||selected!==id)return;
     }
     const row = currentRows().find((r) => r.id === id),
       d = snapshot.details[id];
     if (!row || !d) return;
-    const root = clear($("#detail"));
-    root.append(
-      el("span", row.stage_title, "badge"),
-      el("h2", row.title),
-      el("p", row.institution, "muted"),
-
-    );
-    noticeLinks(root,d);
-    if (row.manual_source)
-      root.append(
-        el(
-          "p",
-          "사용자가 복사한 공고입니다. API 정상 수집 또는 참가자격 확인으로 취급하지 않습니다.",
-          "notice warning",
-        ),
-      );
-    const kv = el("div", null, "kv");
+    const root = clear($("#detail")), m = methodOf(row), tags = el("div", null, "tags");
+    tags.append(dueBadge(row));
+    if (m.short) tags.append(el("span", m.short, "badge" + (m.price ? "" : " plain")));
+    root.append(back(), tags, el("h2", row.title), el("p", row.institution || "기관 확인 필요", "muted"));
+    if (row.stage === "excluded") root.append(el("p", "참여할 수 없는 공고입니다: " + row.reason, "notice warning"));
+    if (row.manual_source) root.append(el("p", "직접 복사해 넣은 공고입니다. 원문과 다를 수 있으니 확인하세요.", "notice warning"));
+    const kv = el("div", null, "kv"), budget = Number(row.budget_amount), estimate = Number(row.estimate_ex_vat);
     for (const [label, value] of [
-      ["추정가격·세금 별도", money(row.estimate_ex_vat)],
-      [
-        "수량",
-        d.quantity
-          ? d.quantity + " " + (d.unit || "단위 확인 필요")
-          : "규격서 확인 필요",
-      ],
-      ["참가신청 마감", date(row.application_deadline)],
-      ["납기", date(d.delivery_deadline)],
-      ["필요 매입자금", money(row.economics?.working_capital)],
-      ["투찰 마감", row.bid_deadline ? date(row.bid_deadline) : row.bid_end_date ? row.bid_end_date + " (시각 미확인)" : "미확인"],
+      ["참가신청 마감", row.application_deadline ? date(row.application_deadline) : null],
+      ["투찰 마감", row.bid_deadline ? date(row.bid_deadline) : row.bid_end_date ? row.bid_end_date + " (시각은 원문 확인)" : "원문 확인"],
+      ["예산", budget > 0 ? money(budget) : estimate > 0 ? money(estimate) + " (부가세 별도)" : "미공개"],
+      ["수량", d.quantity ? d.quantity + " " + (d.unit || "") : "규격서 확인"],
+      ["납품 기한", d.delivery_deadline ? date(d.delivery_deadline) : null],
     ]) {
+      if (value == null) continue;
       const n = el("div");
       n.append(el("small", label), el("strong", value));
       kv.append(n);
     }
     root.append(kv);
-    renderBidGuide(root,row,d);
-    root.append(
-      el("h3", "이 순서로 보는 이유"),
-      el("p", row.reason),
-      el("div", row.next_action, "notice"),
-    );
-    if (row.condition_clues.length) {
-      root.append(el("h3", "참가조건 단서 · 미검토"));
-      for (const c of row.condition_clues) {
-        root.append(el("p", c.label), el("div", c.excerpt, "quote"));
-      }
+    const number = d.notice_no || String(d.tender_id || d.id || "").replace(/^[^:]+:/, ""), actions = el("div", null, "actions"),
+      direct = (d.notice_links || []).find((e) => e.kind !== "portal")?.url || d.source_url;
+    if (direct) { const a = link(direct, "공고 원문 보기 ↗"); a.className = "button"; actions.append(a); }
+    if (number) actions.append(copyButton(number, "공고번호 복사"));
+    root.append(actions);
+
+    renderBidGuide(root,row,d,m);
+
+    root.append(el("h3", "참여하기 전에 확인하세요"));
+    const checks = el("ul", null, "checks");
+    checks.append(el("li", "더라온이 참가할 수 있는지: 공고문의 ‘참가자격’에서 제조업체만 가능한지, 지역 제한이 있는지, 등록이 필요한 품목인지 보세요. 이 화면은 참가 가능 여부를 확정하지 못합니다."));
+    for (const c of row.condition_clues || []) {
+      const li = el("li", "공고에 이런 문구가 있습니다 — " + c.label);
+      li.append(el("div", c.excerpt, "quote")); checks.append(li);
     }
-    const bidButton=el("button","이 공고의 투찰 기록", "primary");bidButton.onclick=()=>chooseFeedback(id);root.append(bidButton);
-    renderSpecification(root,d);
+    checks.append(el("li", "얼마에 사 올 수 있는지: 투찰하기 전에 공급처 견적을 먼저 받아 손해 보지 않는 금액을 정하세요."));
+    root.append(checks);
+    if (d.attachments?.length) {
+      const files = el("div", null, "files");
+      files.append(el("strong", "공고문 · 규격서"));
+      for (const a of d.attachments) { const p = el("p"); p.append(link(a.url, a.name || "첨부파일")); files.append(p); }
+      root.append(files);
+    }
+
     renderHistory(root,d);
     renderKepcoReference(root,d);
-    renderMarketDiscovery(root,d);
-    root.append(el("h3", "규격·수량을 대조한 비교가격"));
-    const market = d.market.verified_prices.filter(
-      (p) => Date.parse(p.valid_until) > Date.now(),
-    );
-    if (market.length)
-      root.append(
-        table(
-          ["공급처", "국가", "단가·세금 별도", "출처"],
-          market.map((p) => [
-            p.supplier,
-            p.country,
-            money(p.unit_price),
-            link(p.source, "근거 ↗"),
-          ]),
-        ),
-      );
-    else
-      root.append(
-        el(
-          "p",
-          "위 판매페이지 가격과 별개로, 전체 납품 규격·수량·세금 기준의 대조와 공급사 견적은 아직 필요합니다.",
-          "muted",
-        ),
-      );
-    root.append(el("h3", "전체 납품원가 · 투찰가격"));
+
+    const buy = fold(root, "얼마에 사 올 수 있을까? · 시장가격과 견적");
+    renderMarketDiscovery(buy,d);
+    const market = d.market.verified_prices.filter((p) => Date.parse(p.valid_until) > Date.now());
+    if (market.length) buy.append(el("h3", "규격·수량까지 맞춰 본 가격"), table(["공급처", "국가", "단가·세금 별도", "출처"], market.map((p) => [p.supplier, p.country, money(p.unit_price), link(p.source, "근거 ↗")])));
     const e = row.economics;
     if (e) {
       const box = el("div", null, "data-card");
       box.append(
+        el("strong", "견적으로 계산한 원가"),
         el("p", "공급처 " + e.supplier),
-        el(
-          "p",
-          "납품원가 " +
-            money(e.total_cost_ex_vat) +
-            " / 필요자금 " +
-            money(e.working_capital),
-        ),
-        el(
-          "p",
-          "최소 이익·자금 기준을 반영한 가격 " + money(e.minimum_viable_bid),
-        ),
+        el("p", "납품원가 " + money(e.total_cost_ex_vat) + " / 필요한 자금 " + money(e.working_capital)),
+        el("p", "손해 보지 않는 최소 금액 " + money(e.minimum_viable_bid)),
         el("p", "검토용 투찰안 " + money(e.recommended_bid)),
-        el("small", "생성 시점의 검토 근거 기준. 낙찰 확률은 검증 전입니다."),
       );
-      root.append(box);
-    } else
-      root.append(
-        el(
-          "p",
-          "검토된 전체 수량 공급견적이 없어 원가·이익·추천 투찰가를 계산하지 않았습니다.",
-          "muted",
-        ),
-      );
-    if (d.attachments?.length) {
-      root.append(el("h3", "공고문 · 규격서"));
-      for (const a of d.attachments) {
-        const p = el("p");
-        p.append(link(a.url, a.name || "첨부파일"));
-        root.append(p);
-      }
+      buy.append(box);
     }
-    if (d.eligibility_text) {
-      const details = el("details");
-      details.append(
-        el("summary", "API 참가조건 원문"),
-        el("div", d.eligibility_text, "quote"),
-      );
-      root.append(details);
-    }
-    root.append(el("h3", "견적 문의 초안"));
+    buy.append(el("h3", "공급처에 보낼 견적 문의 글"));
     const draft = el("textarea");
     draft.readOnly = true;
-    draft.setAttribute("aria-label", "견적 문의 초안");
+    draft.setAttribute("aria-label", "견적 문의 글");
     draft.value =
       "제목: 공급 견적 및 규격 충족 확인 요청 — " +
       row.title +
@@ -503,7 +464,7 @@
       "\n공고: " +
       (row.source_url || "") +
       "\n\n제조사·모델·원산지, 데이터시트, MOQ·포장단위, 단가·통화·부가세, 견적 유효기간, 재고·납기, 운송·관세 포함 범위, 결제조건, 인증·시험성적서와 공급확약 가능 여부를 부탁드립니다.\n\n더라온\n[담당자 이름·연락처]";
-    const copy = el("button", "문의 내용 복사");
+    const copy = el("button", "문의 글 복사");
     copy.onclick = async () => {
       try {
         await navigator.clipboard.writeText(draft.value);
@@ -514,11 +475,12 @@
         copy.textContent = "선택된 내용을 복사하세요";
       }
     };
-    root.append(
-      draft,
-      copy,
-      el("small", "초안만 생성합니다. 메일을 발송하지 않습니다."),
-    );
+    buy.append(draft, copy, el("small", "글만 만들어 드립니다. 메일은 보내지 않습니다."));
+
+    const more = fold(root, "링크가 안 열리거나 원문 조건을 보려면");
+    noticeLinks(more,d);
+    if (d.eligibility_text) more.append(el("h3", "참가조건 원문"), el("div", d.eligibility_text, "quote"));
+    renderSpecification(more,d);
   }
   function renderSources() {
     const root = clear($("#sources"));
@@ -560,9 +522,11 @@
       $("#sources").append(card);
     }
   }
+  function historySummary(r) { const s=el("summary",null,"past");s.append(el("span",r.title||"공고명 미확인"),el("b",historicalHeadline(r)));return s; }
   function historicalHeadline(r) {
     const field=[["base_amount","공고 기초금액"],["estimate_ex_vat","공고 추정가격(세별)"],["budget_amount","공고 배정예산"]].find(([k])=>Number(r[k])>0);
-    return `${field?field[1]+" "+money(r[field[0]]):"공고금액 미확인"} → 낙찰 ${money(r.award_amount_ex_vat??r.award_amount_raw)}`;
+    const award=Number(r.award_amount_ex_vat??r.award_amount_raw),budget=Number(r.budget_amount)||(field?Number(r[field[0]]):0),rate=Number(r.reported_award_rate);
+    return `${budget>0?"예산 "+shortWon(budget)+" → ":""}낙찰 ${award>0?shortWon(award):"금액 미확인"}${rate>0&&budget>0&&award/(budget*rate/100)<.2?" (단가)":""}${rate>0?" · 낙찰률 "+pct(rate):""}`;
   }
   function historicalAmounts(root,r) {
     const rows=[["공고 추정가격 · 부가세 별도",money(r.estimate_ex_vat)],["공고 기초금액 · 원문 기준",money(r.base_amount)],["공고 배정예산 · 원문 기준",money(r.budget_amount)],["실제 낙찰금액",money(r.award_amount_ex_vat??r.award_amount_raw)]];
@@ -603,7 +567,7 @@
       rows.sort((a,b)=>String(b.awarded_at||"").localeCompare(String(a.awarded_at||"")));
       clear(results);status.textContent=`${rows.length}건 · ${Math.min(limit,rows.length)}건 표시 · 총액/단가·수량·세금 확인 후 비교`;
       for(const r of rows.slice(0,limit)) {
-        const box=el("details");box.append(el("summary",`${r.title||"공고명 미확인"} · ${historicalHeadline(r)}`));
+        const box=el("details");box.append(historySummary(r));
         box.append(el("p",`공고번호 ${(r.tender_id||r.id||"").replace(/^[^:]+:/,"")} · ${r.institution||"기관 미확인"} · 낙찰 ${date(r.awarded_at)}`),el("p",`수량 ${r.quantity||"미확인"} ${r.unit||""} · 참여업체 ${r.participant_count??"미확인"} · 낙찰방식 ${r.award_method||"미확인"}`),el("p",r.price_basis_verified?"금액 기준 검토됨 · 규격·수량 대조 필요":"API 원문 낙찰금액 · 세금·총액/단가 기준 확인 전"));
         historicalAmounts(box,r);
         if(r.market_reference){
@@ -614,7 +578,7 @@
         else box.append(el("p","당시 비교 가능한 시장가격 미확인 · 현재 가격으로 대신하지 않음","muted"));
         if(r.reported_award_rate!=null)box.append(el("p",`공식 자료의 낙찰률 ${r.reported_award_rate}% · 산식·기준금액 확인 전 · 시장가 대비 비율 아님`));
         noticeLinks(box,r);if(r.source)box.append(link(r.source,"낙찰자료 출처"));
-        const d=snapshot.details[r.tender_id];if(d){const b=el("button","연결 공고의 상세·유사 낙찰사례 보기");b.onclick=()=>{switchTab("work");$("#stage").value="all";$("#source-filter").value="all";$("#search").value="";selected=d.id;renderRows();showDetail(d.id);};box.append(b);}
+        const d=snapshot.details[r.tender_id];if(d){const b=el("button","연결 공고의 상세·유사 낙찰사례 보기");b.onclick=()=>{switchTab("work");resetFilters();$("#stage").value="all";openDetail(d.id);};box.append(b);}
         results.append(box);
       }
       if(!rows.length)results.append(el("p","일치하는 과거 낙찰자료가 없습니다."));
@@ -756,7 +720,7 @@
     } finally {
       $("#login-status").textContent = "";
       b.disabled = false;
-      b.textContent = "검토실 열기 →";
+      b.textContent = "열기 →";
       $("#password").value = "";
     }
   };
@@ -767,6 +731,7 @@
     snapshot = null;
     password = null;
     selected = null;
+    $("#app").classList.remove("reading");
     for (const id of [
       "rows",
       "detail",
@@ -810,6 +775,8 @@
     renderRows();
   };
   $("#price-filter").onchange = () => { offset = 0; renderRows(); };
+  for (const s of ["#due-filter", "#sort"]) $(s).onchange = () => { offset = 0; renderRows(); };
+  $("#reset-filters").onclick = () => { resetFilters(); renderRows(); };
   $("#item-filter").onchange = () => { offset = 0; renderRows(); };
   $("#source-filter").onchange = () => { offset = 0; renderRows(); };
   $("#stage").onchange = () => {
@@ -819,14 +786,18 @@
   $("#previous").onclick = () => {
     offset = Math.max(0, offset - 30);
     renderRows();
+    $("#rows").scrollIntoView({ block: "start" });
   };
   $("#next").onclick = () => {
     offset += 30;
     renderRows();
+    $("#rows").scrollIntoView({ block: "start" });
   };
   document.querySelectorAll("nav button").forEach(
     (b) =>
       (b.onclick = () => {
+        if ($("#app").classList.contains("reading")) { $("#app").classList.remove("reading"); history.replaceState(null, ""); }
+        $("#admin-tools").open = !!b.closest("#admin-tools") && !narrow.matches;
         const tab = b.dataset.tab;
         for (const name of ["work", "feedback", "sources", "model", "policy", "intake", "finder"]) {
           const section = $("#" + name);
@@ -836,18 +807,19 @@
           .querySelectorAll("nav button")
           .forEach((n) => n.classList.toggle("active", n === b));
         $("#page-title").textContent = {
-          work: "오늘의 검토 순서",
-          feedback:"우리의 투찰과 실제 결과",
-          sources: "수집 상태",
-          model: "과거 낙찰 · ML",
+          work: "입찰 공고",
+          feedback: "내 투찰 기록",
+          sources: "자료 수집 상태",
+          model: "과거 낙찰 자료",
           policy: "사업 기준",
-          intake: "한전 공고 반입",
-          finder: "투찰가 찾기",
+          intake: "한전 공고 직접 넣기",
+          finder: "투찰가 계산",
         }[tab];
+        scrollTo(0, 0);
         if (tab === "finder") renderFinder();
       }),
   );
-  const outcomeNames = {submitted:"결과 대기",won:"낙찰 성공",lost:"미낙찰",invalid:"무효·자격 탈락",cancelled:"공고 취소",no_award:"유찰",withdrawn:"철회"};
+  const outcomeNames = {submitted:"결과 기다리는 중",won:"낙찰",lost:"떨어짐",invalid:"무효·자격 탈락",cancelled:"공고 취소",no_award:"유찰",withdrawn:"철회"};
   const localTime = (value) => new Date(Date.parse(value || new Date().toISOString()) + 9*3600000).toISOString().slice(0,16);
   const isoKst = (value) => value ? value + ":00+09:00" : null;
   function switchTab(name) { document.querySelector(`nav [data-tab="${name}"]`).click(); }
@@ -855,11 +827,15 @@
     const f=$("#feedback-form"), result=["won","lost"].includes(f.elements.status.value);
     $("#feedback-result").hidden=!result;$("#feedback-result").disabled=!result;
     for(const key of ["winning_amount","awarded_at","result_source"])f.elements[key].required=result && f.elements.result_verified.checked;
+    const verified=(result&&f.elements.result_verified.checked)||f.elements.fields_verified.checked;
+    $("#feedback-reviewer").hidden=!verified;f.elements.reviewer.required=verified;
+    if(f.elements.vat_basis.value==="included"&&!f.elements.vat_rate.value)f.elements.vat_rate.value="0.1";
     $("#feedback-tax").hidden=f.elements.vat_basis.value!=="included";
     f.elements.vat_rate.required=f.elements.vat_basis.value==="included";
     f.elements.vat_rate.disabled=f.elements.vat_basis.value!=="included";
   }
-  async function chooseFeedback(id, old=null) {
+  async function chooseFeedback(id, old=null, amount=null) {
+    old=old||(snapshot?.outcomes||[]).find(r=>r.opportunity_id===id)||null;
     const active=snapshot;
     if(snapshot?.details_asset&&!detailsReady){
       switchTab("feedback");$("#feedback-error").textContent="선택한 공고 정보 불러오는 중…";
@@ -870,22 +846,22 @@
     const f=$("#feedback-form");f.reset();f.hidden=false;
     $("#feedback-title").textContent=d.title;
     const context=clear($("#feedback-context"));
-    context.append(el("p",feedbackIdentity(d)));
-    const version=el("details");version.append(el("summary","공고 버전 확인"),el("p",`공고 차수 ${d.notice_order||"미확인"} · 기록 버전 ${old?.revision||d.revision||"미확인"}`));context.append(version);
-    noticeLinks(context,d);
+    context.append(el("p",`${d.institution||"발주기관 미확인"} · 투찰 마감 ${date(d.bid_deadline)}`));
+    const version=el("details");version.append(el("summary","공고 원문·번호 보기"));noticeLinks(version,d);version.append(el("small",`공고 차수 ${d.notice_order||"미확인"} · 기록 버전 ${old?.revision||d.revision||"미확인"}`));context.append(version);
     if(old && old.revision!==d.revision)context.append(el("p","기록 당시와 현재 공고 버전이 다릅니다. 원문 대조 후 수정하세요."));
     for(const key of ["opportunity_id","revision"])f.elements[key].value=key==="opportunity_id"?id:(old?.revision||d.revision);
     f.elements.submitted_at.value=localTime(old?.submitted_at);
     for(const key of ["own_bid_amount","status","vat_basis","vat_rate","winning_amount","result_source","winner_name","reviewer","reason"])
       if(old?.[key]!=null)f.elements[key].value=old[key];
     for(const key of ["product_key","manufacturer_model","quantity","unit","estimate_ex_vat"])f.elements[key].value=d[key]||"";
+    if(amount)f.elements.own_bid_amount.value=amount;
     if(old?.awarded_at)f.elements.awarded_at.value=localTime(old.awarded_at);
     f.elements.result_verified.checked=old?.result_verified===true;
     if(old?.result_candidate && !old.winning_amount){
       f.elements.winning_amount.value=old.result_candidate.award_amount_raw||"";
       if(old.result_candidate.awarded_at)f.elements.awarded_at.value=localTime(old.result_candidate.awarded_at);
     }
-    $("#feedback-ready").hidden=true;$("#feedback-error").textContent="";resultFields();switchTab("feedback");
+    $("#feedback-ready").hidden=true;$("#feedback-error").textContent="";resultFields();switchTab("feedback");f.scrollIntoView({block:"start"});
   }
   function feedbackIdentity(d) {
     return `공고번호 ${String(d.notice_no||d.id||d.opportunity_id||"").replace(/^[^:]+:/,"")} · ${d.institution||"발주기관 미확인"} · 투찰 마감 ${date(d.bid_deadline)} · 수량 ${d.quantity||"미확인"} ${d.unit||""}`;
@@ -900,7 +876,7 @@
     $("#feedback-count").textContent=`${rows.length}건 · ${Math.min(rows.length,limit)}건 표시${rows.length>limit?" · 공고명이나 번호로 좁혀주세요":""}`;
     for(const d of rows.slice(0,limit)) {
       const box=el("div",null,"data-card");box.append(el("strong",d.title),el("p",feedbackIdentity(d)));
-      const old=(snapshot.outcomes||[]).find(r=>r.opportunity_id===d.id),button=el("button",old?"이 공고의 기존 기록 수정":"이 공고 선택 · 투찰 기록");
+      const old=(snapshot.outcomes||[]).find(r=>r.opportunity_id===d.id),button=el("button",old?"기록 고치기":"이 공고에 투찰했어요");
       button.onclick=async()=>{await chooseFeedback(d.id,old);$("#feedback-form").scrollIntoView({behavior:"smooth",block:"start"});};
       box.append(button);root.append(box);
     }
@@ -916,7 +892,7 @@
       if(r.result_candidate && !r.result_verified)card.append(el("p","공식 수집자료에서 결과를 찾았습니다. 금액·당사 낙찰 여부를 확인하세요.","notice"));
       const b=el("button","결과 입력·수정");b.onclick=()=>chooseFeedback(r.opportunity_id,r);card.append(b);root.append(card);
     }
-    if(!root.childElementCount)root.append(el("p","아직 투찰 기록이 없습니다. 공고를 선택해 ‘투찰 기록’을 눌러 시작하세요.","muted"));
+    if(!root.childElementCount)root.append(el("p","아직 기록이 없습니다.","muted"));
   }
   function prepareSave(packet, label) {
     const body=JSON.stringify(packet,null,2);
@@ -927,7 +903,7 @@
     switchTab("feedback");
     window.open(url.href,"_blank","noopener,noreferrer");
   }
-  $("#feedback-form").elements.result_verified.onchange=resultFields;
+  for(const k of ["result_verified","fields_verified"])$("#feedback-form").elements[k].onchange=resultFields;
   $("#feedback-form").elements.status.onchange=resultFields;
   $("#feedback-form").elements.vat_basis.onchange=resultFields;
   $("#feedback-form").onsubmit=(event)=>{
@@ -996,7 +972,7 @@
   }
   async function renderHistory(parent,d) {
     const root=el("section");root.dataset.historyState="loading";parent.append(root);
-    root.append(el("h3","비슷한 품목의 과거 낙찰가격"));
+    root.append(el("h3","비슷한 품목은 얼마에 낙찰됐나"));
     const loading=el("p","과거 낙찰자료를 불러오는 중…","muted");root.append(loading);
     try{await loadHistory();}catch(e){if(snapshot&&selected===d.id)loading.textContent=e.message;return;}
     if(!snapshot||selected!==d.id||!root.isConnected)return;loading.remove();root.dataset.historyState="ready";
@@ -1004,7 +980,7 @@
     if(values.length>=3){const mid=Math.floor(values.length/2),median=values.length%2?values[mid]:values[mid-1]/2+values[mid]/2;root.append(el("p",`동일 규격·수량 ${values.length}건의 과거 중앙값 ${money(median)} (부가세 별도). ML 예측·최종 투찰가는 별도입니다.`,"notice"));}
     if(!rows.length)root.append(el("p","연결할 만한 과거 품목을 찾지 못했습니다.","muted"));
     for(const r of rows.slice(0,5)) {
-      const box=el("details");box.append(el("summary",`${r.title||"공고명 미확인"} · ${historicalHeadline(r)}`));
+      const box=el("details");box.append(historySummary(r));
       box.append(el("p",r.qualified?"동일 규격·동일 수량·세금 기준 확인된 과거 사례":"제목·모델이 비슷한 참고 사례. 규격·수량·단가/총액·세금 대조 필요"),el("p",`기관 ${r.institution||"미확인"} · 낙찰 ${date(r.awarded_at)} · 수량 ${r.quantity||"미확인"} ${r.unit||""}`));
       historicalAmounts(box,r);noticeLinks(box,r);
       if(r.source)box.append(link(r.source,r.source.includes("data.go.kr")?"공식 수집 API 안내":"개찰결과 출처"));root.append(box);
@@ -1016,49 +992,63 @@
   const rateOf=(r)=>{const v=Number(r.reported_award_rate);return Number.isFinite(v)&&v>0&&v<=110?v:null;};
   const rangeOf=(values)=>{const v=[...values].sort((a,b)=>a-b);return {count:v.length,low:quantile(v,.05),median:quantile(v,.5),high:quantile(v,.95)};};
   const pct=(n)=>Number(n).toFixed(2).replace(/\.?0+$/,"")+"%";
-  const rangeMoney=(base,r)=>base>0?`${money(Math.round(base*r.low/100))} ~ ${money(Math.round(base*r.high/100))}`:null;
-  function bidCalculator(base,r,hint){
-    const box=el("div",null,"data-card"),rateInput=el("input"),amountInput=el("input"),out=el("p",null,"muted");
-    rateInput.type="number";rateInput.step="any";rateInput.placeholder="예: 88.5";rateInput.setAttribute("aria-label","투찰률 %");
-    amountInput.type="number";amountInput.step="any";amountInput.placeholder="예: 12500000";amountInput.setAttribute("aria-label","투찰 금액 원");
-    const where=(rate)=>rate<r.low?"과거 낙찰보다 낮은 쪽입니다. 낙찰선보다 아래라 최저가 방식이면 유리할 수 있지만 낙찰하한율 미달로 탈락할 수 있습니다.":rate>r.high?"과거 낙찰보다 높은 쪽입니다. 낙찰 가능성이 낮을 수 있습니다.":rate<=r.median?"과거 낙찰이 몰린 구간의 낮은 절반입니다.":"과거 낙찰이 몰린 구간의 높은 절반입니다.";
-    const update=(from)=>{
-      let rate=null;
-      if(from==="rate"&&rateInput.value)rate=Number(rateInput.value);
-      if(from==="amount"&&amountInput.value&&base>0)rate=Number(amountInput.value)/base*100;
-      if(rate==null||!Number.isFinite(rate)){out.textContent=base>0?"투찰률 또는 금액을 넣으면 위치를 알려드립니다.":"기준 금액이 없어 투찰률만 입력할 수 있습니다.";return;}
-      if(from==="rate"&&base>0)amountInput.value=Math.round(base*rate/100);
-      if(from==="amount")rateInput.value=rate.toFixed(2);
-      out.textContent=`투찰률 ${pct(rate)}${base>0?" · "+money(Math.round(base*rate/100)):""} — ${where(rate)} 낙찰을 보장하는 판단은 아닙니다.`;
+  // One price tool shared by the notice page and the finder. g: {low, mid, high} in percent of the basis.
+  function priceTool(g,basis,{rough=false,unit=false,fromBudget=false,onUse=null}={}){
+    const box=el("div",null,"price-tool"),big=el("p",null,"big-price"),range=el("p"),bar=el("div",null,"price-bar"),band=el("i",null,"band"),mid=el("i",null,"mid"),mine=el("i",null,"mine"),
+      baseInput=el("input"),myInput=el("input"),out=el("p",null,"verdict");
+    // Room on both sides so a price outside the past range is still visible on the bar.
+    const pad=Math.max((g.high-g.low)*.35,1),from=g.low-pad,to=g.high+pad,at=(v)=>Math.max(0,Math.min(100,(v-from)/(to-from)*100))+"%";
+    band.style.left=at(g.low);band.style.width=`calc(${at(g.high)} - ${at(g.low)})`;mid.style.left=at(g.mid);mine.hidden=true;bar.append(band,mid,mine);
+    const digits=(i)=>Number(i.value.replace(/[^0-9]/g,""))||0,comma=(i)=>{const v=digits(i);i.value=v?v.toLocaleString():"";};
+    for(const i of [baseInput,myInput]){i.type="text";i.inputMode="numeric";i.autocomplete="off";}
+    baseInput.value=basis?Math.round(basis).toLocaleString():"";baseInput.placeholder=unit?"예: 320,000":"예: 120,000,000";myInput.placeholder=unit?"예: 290,000":"예: 105,000,000";
+    const use=onUse?el("button","투찰했어요 · 기록 남기기"):null;if(use){use.type="button";use.onclick=()=>onUse(digits(myInput)||null);}
+    const update=()=>{
+      const base=digits(baseInput),my=digits(myInput);
+      if(base){big.textContent="약 "+shortWon(base*g.mid/100);range.textContent=`비슷한 과거 낙찰은 대부분 ${shortWon(base*g.low/100)} ~ ${shortWon(base*g.high/100)} 사이였습니다.`;}
+      else{big.textContent=`${unit?"기준 단가":"기초금액"}의 약 ${pct(g.mid)}`;range.textContent=`비슷한 과거 낙찰은 대부분 ${pct(g.low)} ~ ${pct(g.high)} 사이였습니다. 아래에 ${unit?"공고에 나온 기준 단가":"기초금액"}를 넣으면 금액으로 바꿔드립니다.`.replace("기초금액를","기초금액을");}
+      myInput.disabled=!base;mine.hidden=!(base&&my);out.className="verdict";
+      if(!base||!my){out.textContent="";return;}
+      const rate=my/base*100;mine.style.left=at(rate);
+      const [text,cls]=rate<g.low?["과거 낙찰보다 낮습니다. 하한율 아래로 내려가 탈락하거나, 이겨도 손해일 수 있습니다."," low"]:rate>g.high?["과거 낙찰보다 높습니다. 더 싸게 쓴 업체에 질 가능성이 큽니다."," high"]:rate<=g.mid?["과거 낙찰이 몰린 구간 안이고, 가운데보다 낮은 편입니다."," in"]:["과거 낙찰이 몰린 구간 안이지만, 가운데보다 높은 편입니다."," in"];
+      out.className+=cls;out.textContent=`${unit?"기준 단가":"기초금액"}의 ${pct(rate)}입니다. ${text}`;
     };
-    rateInput.oninput=()=>update("rate");amountInput.oninput=()=>update("amount");
-    const l1=el("label","투찰률 (%)"),l2=el("label",base>0?"투찰 금액 (원)":"투찰 금액 (기준 금액 없음)");
-    l1.append(rateInput);l2.append(amountInput);amountInput.disabled=!(base>0);
-    box.append(el("strong","내가 쓸 가격이 어디쯤인지 보기"),l1,l2,out);if(hint)box.append(el("small",hint));update("none");return box;
+    baseInput.oninput=()=>{comma(baseInput);update();};myInput.oninput=()=>{comma(myInput);update();};
+    const l1=el("label",unit?"기준 단가 (원)":"기초금액 (부가세 포함, 원)"),l2=el("label","내가 쓰려는 금액 (원)");l1.append(baseInput);l2.append(myInput);
+    box.append(big,range,bar);
+    if(rough)box.append(el("p","이 공고는 예산 자료가 불분명해 금액이 5% 넘게 다를 수 있습니다. 기초금액을 꼭 확인해 넣으세요.","notice warning"));
+    box.append(l1,el("small",unit?"공고문이나 물품내역서에 나온 1개(1벌·1kg) 기준 가격입니다.":fromBudget?"지금은 공고의 예산으로 채워두었습니다. 나라장터에 뜬 기초금액으로 바꾸면 더 정확해집니다.":"공고문이나 나라장터에 나온 금액입니다."),l2,out);if(use)box.append(use);
+    update();return box;
   }
-  function renderBidGuide(root,row,d){
-    const r=d.reference_range,base=Number(row.estimate_ex_vat)||0,section=el("section",null,"bid-guide");
-    section.append(el("h3","투찰가 안내"));
-    if(!r){section.append(el("p","같은 낙찰방식의 비교할 과거 낙찰이 10건 미만이라 투찰 범위를 내지 않습니다. 자료가 쌓이면 자동으로 채워집니다. 급하면 ‘투찰가 찾기’에서 비슷한 품목명으로 직접 찾아볼 수 있습니다.","notice"));root.append(section);return;}
-    const test=snapshot?.reference_backtest?.by_tier?.[r.tier];
-    section.append(el("p",`비슷한 과거 낙찰 ${r.count}건에서 낙찰률은 ${pct(r.low)} ~ ${pct(r.high)}에 몰렸고 가운데 값은 ${pct(r.median)}였습니다.`));
-    const amount=rangeMoney(base,r);
-    if(amount)section.append(el("strong",`추정가격 기준 대략 ${amount}`),el("small","공고의 추정가격(세금 별도)에 낙찰률을 곱한 값입니다. 실제 기준인 예정가격은 개찰 때 정해지므로 몇 % 차이 날 수 있습니다."));
-    else section.append(el("p","이 공고는 추정가격이 없어 금액으로 바꾸지 않았습니다. 낙찰률만 참고하세요.","muted"));
-    if(d.ml_range)section.append(el("p",`전체 낙찰 자료 ${d.ml_range.rows.toLocaleString()}건으로 학습한 ML 참고값: ${pct(d.ml_range.low)} ~ ${pct(d.ml_range.high)}(가운데 ${pct(d.ml_range.median)}). 시간순 검증에서 통계 범위보다 가운데 값 오차가 작았습니다. 낙찰 확률이 아니라 낙찰률 범위입니다.`,"muted"));
-    if(d.bid_range)section.append(el("p",`참가한 업체 전체의 투찰률은 ${pct(d.bid_range.low)} ~ ${pct(d.bid_range.high)}에 분포했습니다(투찰 ${d.bid_range.count}건, 가운데 ${pct(d.bid_range.median)}). 낙찰자만 본 위 범위보다 넓은 것이 정상입니다.`,"muted"));
-    section.append(el("small",`근거: ${snapshot?.reference_tiers?.[r.tier]||r.tier}. ${test?`같은 방식으로 과거를 되짚어 보니 실제 낙찰률이 이 범위 안에 든 비율은 ${Math.round(test.hit_rate*100)}%였습니다(${test.cases}건).`:"이 근거 단계는 검증 건수가 부족합니다."}`));
-    section.append(bidCalculator(base,r,"계산은 이 화면 안에서만 이루어지고 저장되지 않습니다."),el("p",snapshot?.reference_note||"낙찰자 한 곳의 공식 낙찰률 분포입니다. 낙찰 확률을 뜻하지 않습니다.","notice"));
-    root.append(section);
+  function renderBidGuide(root,row,d,m){
+    const g=row.guide,section=el("section",null,"bid-guide");root.append(section);
+    section.append(el("h3",m.price?"참고 투찰금액":"가격 참고"),el("p",m.text,"method"));
+    const record=el("button","투찰 기록 남기기");record.type="button";record.onclick=()=>chooseFeedback(row.id);
+    if(!g){
+      section.append(el("p","비교할 만한 과거 낙찰이 아직 부족해서 금액을 보여드리지 않습니다.","notice"));
+      const go=el("button","비슷한 품목으로 직접 찾아보기");go.type="button";go.onclick=()=>switchTab("finder");
+      const line=el("div",null,"actions");line.append(go,record);section.append(line);return;
+    }
+    if(g.unit_price)section.append(el("p","1개(1벌·1kg)당 단가로 투찰하는 공고일 가능성이 큽니다. 총액을 보여드리면 틀리기 쉬워 비율로 알려드립니다.","notice warning"));
+    section.append(priceTool(g,g.basis,{rough:!g.unit_price&&g.basis_kind==="estimate",unit:!!g.unit_price,fromBudget:!!g.basis,onUse:(amount)=>chooseFeedback(row.id,null,amount)}));
+    section.append(el("p","과거 낙찰이 몰린 가격을 보여드리는 것이고, 이 금액이면 낙찰된다는 뜻은 아닙니다.","muted"));
+    const why=fold(section,"이 금액은 어떻게 나왔나요?"),r=d.reference_range,ml=snapshot?.ml_reference,test=r&&snapshot?.reference_backtest?.by_tier?.[r.tier];
+    const hit=g.by==="ml"?ml?.ml_hit_rate:test?.hit_rate;
+    why.append(el("p",g.by==="ml"?`전국 과거 낙찰 ${(d.ml_range?.rows||0).toLocaleString()}건을 학습한 모델이 기관·품목·낙찰방식·금액을 보고 낸 값입니다.`:`${snapshot?.reference_tiers?.[r?.tier]||"비슷한 조건"}의 과거 낙찰 ${r?.count||0}건에서 나온 값입니다.`));
+    if(hit)why.append(el("p",`이미 결과가 나온 입찰로 시험해 보니 10건 중 약 ${(hit*10).toFixed(1).replace(/\.0$/,"")}건이 이 범위 안에서 낙찰됐습니다.`));
+    why.append(el("p",`낙찰률(예정가격 대비 낙찰금액)로는 ${pct(g.low)} ~ ${pct(g.high)}, 가운데 ${pct(g.mid)}입니다. 예정가격은 개찰 때 정해져서 실제와 몇 % 차이 날 수 있습니다.`));
+    if(g.by==="ml"&&r)why.append(el("p",`비교용 단순 통계: ${snapshot?.reference_tiers?.[r.tier]||r.tier} ${r.count}건, ${pct(r.low)} ~ ${pct(r.high)}, 가운데 ${pct(r.median)}.`,"muted"));
+    if(d.bid_range)why.append(el("p",`떨어진 업체까지 포함한 투찰 ${d.bid_range.count}건은 ${pct(d.bid_range.low)} ~ ${pct(d.bid_range.high)}, 가운데 ${pct(d.bid_range.median)}였습니다.`,"muted"));
+    if(!g.unit_price)why.append(el("p","총액이 아니라 단가로 투찰하는 공고가 드물게 섞여 있습니다. 공고문에서 확인하세요.","muted"));
   }
   let finderQuery={q:"",inst:"",amount:""};
   async function renderFinder(){
     const root=clear($("#finder"));
-    root.append(el("p","품목 이름이나 기관을 넣으면 과거 낙찰에서 낙찰률이 어디에 몰렸는지 낙찰방식별로 보여줍니다. 공고가 아직 없어도 쓸 수 있습니다.","muted"));
+    root.append(el("p","공고가 아직 없어도, 품목 이름만 넣으면 과거에 얼마쯤에 낙찰됐는지 보여드립니다.","muted"));
     const form=el("div",null,"data-card intake-form"),q=el("input"),inst=el("input"),amount=el("input");
-    q.placeholder="품목명 (예: 전력량계, 노트북 등)";inst.placeholder="기관명 (선택, 예: 한국전력)";amount.placeholder="예상 기준 금액 원, 세금 별도 (선택)";amount.type="number";
+    q.placeholder="품목명 (예: 전력량계, 노트북 등)";inst.placeholder="기관명 (선택, 예: 한국전력)";amount.placeholder="예: 120,000,000";amount.oninput=()=>{const v=Number(amount.value.replace(/[^0-9]/g,""));amount.value=v?v.toLocaleString():"";};amount.type="text";amount.inputMode="numeric";
     q.value=finderQuery.q;inst.value=finderQuery.inst;amount.value=finderQuery.amount;
-    for(const [label,input] of [["품목명",q],["기관 (선택)",inst],["기준 금액 (선택)",amount]]){const l=el("label",label);l.append(input);form.append(l);}
+    for(const [label,input] of [["품목명",q],["기관 (선택)",inst],["기초금액 또는 예산, 부가세 포함 (선택)",amount]]){const l=el("label",label);l.append(input);form.append(l);}
     const go=el("button","찾기","primary"),result=el("div");form.append(go);root.append(form,result);
     const run=async()=>{
       finderQuery={q:q.value,inst:inst.value,amount:amount.value};
@@ -1069,23 +1059,22 @@
       wait.remove();
       const instWords=inst.value.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
       const rows=(snapshot.history_index||[]).filter(r=>{const t=String(r.title||"").normalize("NFKC").toLowerCase(),i=String(r.institution||"").normalize("NFKC").toLowerCase();return words.every(w=>t.includes(w))&&instWords.every(w=>i.includes(w))&&rateOf(r)!=null;});
-      if(!rows.length){result.append(el("p","맞는 과거 낙찰이 없습니다. 더 짧은 품목명으로 다시 찾아보세요. 계량기처럼 나라장터에서 경쟁입찰로 거의 사지 않는 품목은 자료가 없을 수 있습니다.","notice"));return;}
-      const base=Number(amount.value)||0,groups=new Map();
+      if(!rows.length){result.append(el("p","맞는 과거 낙찰이 없습니다. 더 짧은 품목명으로 다시 찾아보세요. 계량기처럼 나라장터에서 경쟁입찰로 거의 사지 않는 품목은 자료가 없을 수 있습니다.","notice"));renderKepcoReference(result,{institution:"한국전력공사",title:words.join(" ")});return;}
+      const base=Number(amount.value.replace(/[^0-9]/g,""))||0,groups=new Map(),few=[];
       for(const r of rows){const k=String(r.award_method||"낙찰방식 미확인").split("-")[0];if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}
-      result.append(el("p",`과거 낙찰 ${rows.length}건을 찾았습니다.`));
-      for(const [method,list] of [...groups].sort((a,b)=>b[1].length-a[1].length)){
-        const box=el("div",null,"data-card"),rates=list.map(rateOf);
+      result.append(el("p",`과거 낙찰 ${rows.length}건을 찾았습니다. 낙찰자를 정하는 방식에 따라 나눠 보여드립니다.`));
+      const competes=(k)=>methodOf({award_method:k}).price?1:0;
+      for(const [method,list] of [...groups].sort((a,b)=>competes(b[0])-competes(a[0])||b[1].length-a[1].length)){
+        const box=el("div",null,"data-card"),rates=list.map(rateOf),m=methodOf({award_method:method});
         box.append(el("strong",`${method} · ${list.length}건`));
-        if(list.length>=10){const g=rangeOf(rates);
-          box.append(el("p",`낙찰률 ${pct(g.low)} ~ ${pct(g.high)} (가운데 ${pct(g.median)})`));
-          const m=rangeMoney(base,g);if(m)box.append(el("p",`기준 금액 대비 대략 ${m}`));
-          if(base>0)box.append(bidCalculator(base,g));
-        }else box.append(el("p",`건수가 10건 미만이라 범위를 내지 않습니다. 아래 사례만 참고하세요.`,"muted"));
+        if(m.short)box.append(el("p",m.text,"method"));
+        if(list.length>=10){const g=rangeOf(rates);box.append(priceTool({low:g.low,mid:g.median,high:g.high},base));}
         const detail=el("details");detail.append(el("summary","최근 사례 보기"));
         for(const r of [...list].sort((a,b)=>String(b.awarded_at||"").localeCompare(String(a.awarded_at||""))).slice(0,8))detail.append(el("p",`${String(r.awarded_at||"").slice(0,10)} · ${r.title||"공고명 미확인"} · ${r.institution||"기관 미확인"} · 낙찰률 ${pct(rateOf(r))}${r.participant_count?` · 참가 ${r.participant_count}곳`:""}`));
-        box.append(detail);result.append(box);
+        box.append(detail);if(list.length>=10)result.append(box);else few.push(box);
       }
-      result.append(el("p",snapshot?.reference_note||"낙찰자 한 곳의 공식 낙찰률 분포입니다.","notice"),el("small","제목에 단어가 들어간 공고를 모은 것이라 규격이 다른 물품이 섞일 수 있습니다. 공고 상세에서 규격을 확인하세요.","muted"));
+      if(few.length){const d=fold(result,`건수가 적어 금액을 내지 않은 방식 ${few.length}개`);d.append(...few);if(few.length===groups.size)d.open=true;}
+      result.append(el("small","제목에 단어가 들어간 공고를 모은 것이라 규격이 다른 물품이 섞일 수 있습니다. 낙찰을 보장하는 금액은 아닙니다."));
     };
     go.onclick=run;for(const i of [q,inst,amount])i.onkeydown=(e)=>{if(e.key==="Enter")run();};
     if(finderQuery.q)run();
@@ -1111,7 +1100,8 @@
     const k=snapshot?.kepco_reference;
     if(!k||!/한국전력/.test(d.institution||"")||!/AMIGO|전력량계/.test(d.title||""))return;
     const p=k.pattern||{};
-    root.append(el("h3","한전 AMIGO 공고 방식"));
+    root.append(el("h3","한전 전력량계는 어떻게 사고 있나"));
+    if(k.counterparties?.total)root.append(el("p",`최근 1년 확인한 계약 ${k.counterparties.total}건 중 ${k.counterparties.cooperative}건이 협동조합과 맺은 계약입니다. 더라온이 직접 참가할 수 있는지부터 공고문에서 확인하세요.`,"notice warning"));
     const settled=(p.reached_negotiated||0)+(p.not_reached||0);
     root.append(el("p",`${k.window[0]} ~ ${k.window[1]} 같은 규격·물량 묶음 ${p.lots}개 중 앞뒤가 잘린 ${p.edge_excluded}개를 뺀 ${settled}개를 봤습니다. ${p.reached_negotiated}개는 경쟁입찰이 거듭 유찰된 뒤 수의시담으로 넘어갔고, 나머지 ${p.not_reached}개는 경쟁 공고가 한 번뿐이었습니다. 유찰 이유와 참가자 수는 공개자료에 없습니다.`));
     const rounds=Object.entries(p.rounds_before_negotiated||{}).map(([n,c])=>`${n}회 ${c}건`).join(" · ");
@@ -1120,15 +1110,6 @@
     const cp=k.counterparties;
     if(cp&&cp.total)root.append(el("p",`확인한 계약 ${cp.total}건 중 ${cp.cooperative}건은 협동조합이 계약했고${cp.other_companies.length?`, 일반 회사(${cp.other_companies.join(", ")})와 맺은 계약도 ${cp.total-cp.cooperative}건 있습니다`:""}. 일반 회사가 계약할 수 있다는 근거는 되지만, 그 회사가 제조사인지는 확인하지 못했습니다.`));
     root.append(el("p",k.note,"notice"),el("p","참가자격(제조업·협동조합 등)은 공고문 원문으로 확인해야 하며 아직 검토 전입니다.","muted"));
-  }
-  function renderReferenceRange(root,d) {
-    root.append(el("h3","과거 낙찰률 참고 범위"));
-    const r=d.reference_range;
-    if(!r){root.append(el("p","같은 낙찰방식의 비교할 과거 낙찰이 10건 미만이라 범위를 내지 않습니다.","muted"));return;}
-    const test=snapshot?.reference_backtest?.by_tier?.[r.tier];
-    root.append(el("strong",`낙찰률 ${r.low}% ~ ${r.high}% (중앙 ${r.median}%)`),el("small",`근거: ${snapshot?.reference_tiers?.[r.tier]||r.tier} · 과거 낙찰 ${r.count}건`));
-    root.append(el("p",test?`이 근거 단계로 과거를 되짚어 검증하면 실제 낙찰률이 범위 안에 든 비율은 ${Math.round(test.hit_rate*100)}%였습니다 (${test.cases}건).`:"이 근거 단계는 과거 검증 건수가 부족합니다.","muted"));
-    root.append(el("p",snapshot?.reference_note||"낙찰자 한 곳의 공식 낙찰률 분포입니다. 낙찰 확률을 뜻하지 않습니다.","notice"));
   }
   function renderMarketDiscovery(root,d) {
     root.append(el("h3","국내·해외 시장가격"));

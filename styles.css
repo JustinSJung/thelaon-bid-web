@@ -4,7 +4,7 @@
     sans-serif;
   color: #21384a;
   background: #f4f7fa;
-  font-size: 14px;
+  font-size: 15px;
 }
 * {
   box-sizing: border-box;
@@ -68,8 +68,8 @@ p {
 }
 small {
   display: block;
-  color: #7b8e9c;
-  font-size: 11px;
+  color: #5a6e7e;
+  font-size: 13px;
   line-height: 1.7;
 }
 .eyebrow {
@@ -79,7 +79,7 @@ small {
   font-weight: 600;
 }
 .muted {
-  color: #7b8e9c;
+  color: #5a6e7e;
 }
 .notice {
   background: #edf2fb;
@@ -438,9 +438,10 @@ footer {
     gap: 3px;
   }
   nav button {
-    font-size: 11px;
-    padding: 9px 7px;
-    flex: 1;
+    font-size: 14px;
+    padding: 11px 6px;
+    text-align: center;
+    white-space: nowrap;
   }
   main {
     padding: 19px 13px;
@@ -530,10 +531,6 @@ footer {
   .intake-form {
     grid-template-columns: 1fr;
   }
-  nav button {
-    padding: 9px 4px;
-    font-size: 10px;
-  }
 }
 
 nav details { padding-top: 10px; }
@@ -574,3 +571,78 @@ nav summary { cursor: pointer; color: #b4c5d7; padding: 12px; font-size: 12px; }
 .bid-guide .data-card label, #finder .data-card label { display: block; margin: 6px 0; }
 .bid-guide input, #finder input { max-width: 100%; }
 #finder .intake-form input, #finder .data-card input { width: 100%; box-sizing: border-box; }
+
+/* Simple flow: pick a notice, see one price, record it. */
+.tender { font-size: 15px; line-height: 1.5; color: #21384a; }
+.tender strong { font-size: 16px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.badge { font-size: 13px; padding: 4px 8px; color: #3b5f8a; }
+.badge.warn { color: #80590f; }
+.badge.urgent { background: #fde8e6; color: #a92f25; font-weight: 600; }
+.badge.plain { background: #eceff2; color: #556472; }
+.row-prices { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; margin-top: 10px; color: #4e6373; }
+.row-prices b { color: #1d55bd; }
+button.metric { text-align: left; font-size: inherit; }
+.metric span { font-size: 14px; color: #4e6373; }
+.metric strong { font-size: 24px; margin: 5px 0 0; color: #21384a; }
+#freshness p { margin: 0; line-height: 1.6; }
+button.text-button { border: 0; background: none; padding: 4px 0; color: inherit; text-decoration: underline; }
+.more-filters summary, .fold > summary { cursor: pointer; padding: 10px 0; color: #34516a; }
+.more-filters .toolbar { margin: 4px 0 12px; flex-wrap: wrap; }
+.list-count { display: flex; align-items: center; justify-content: space-between; min-height: 40px; margin: 6px 0; }
+header p, footer { font-size: 13px; color: #5a6e7e; }
+.empty, .pagination { font-size: 14px; color: #5a6e7e; }
+table, .quote { font-size: 13px; }
+.back { display: none; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+a.button { display: inline-block; padding: 10px 14px; border-radius: 7px; background: #2664d8; color: #fff; text-decoration: none; }
+.checks { padding-left: 18px; line-height: 1.7; }
+.checks .quote { margin-top: 6px; }
+.files { margin: 14px 0; }
+.files p { margin: 6px 0; }
+.fold { border-top: 1px solid #e0e8ef; margin-top: 12px; }
+.bid-guide { border-left-width: 1px; padding: 18px; }
+.bid-guide .method, #finder .method { margin: 0 0 10px; line-height: 1.6; }
+.big-price { font-size: 28px; font-weight: 700; margin: 4px 0; line-height: 1.3; color: #1d55bd; }
+.price-tool > p { margin: 6px 0; line-height: 1.6; }
+.price-tool label { display: block; margin-top: 16px; font-weight: 600; }
+.price-tool input { display: block; width: 100%; margin-top: 6px; font-size: 17px; font-weight: 400; }
+.price-tool > button { margin-top: 10px; }
+.price-bar { position: relative; height: 12px; border-radius: 6px; background: #dfe6ed; margin: 16px 0; }
+.price-bar i { position: absolute; top: 0; height: 100%; }
+.price-bar .band { background: #9dbdf0; border-radius: 6px; }
+.price-bar .mid { width: 3px; margin-left: -1px; background: #1d55bd; }
+.price-bar .mine { width: 18px; height: 18px; top: -3px; margin-left: -9px; border-radius: 50%; background: #e07b1a; border: 3px solid #fff; box-shadow: 0 0 0 1px #b9611022; }
+.verdict:empty { display: none; }
+.verdict { padding: 10px 12px; border-radius: 7px; }
+.verdict.in { background: #e7f5ed; color: #1f6344; }
+.verdict.low, .verdict.high { background: #fff3e0; color: #80590f; }
+#feedback-list .data-card, #feedback-candidates .data-card { padding: 17px; }
+@media (max-width: 1100px) {
+  .reading .back { display: inline-block; margin-bottom: 14px; }
+  .reading header, .reading #freshness, .reading #metrics, .reading #work > .toolbar, .reading .more-filters,
+  .reading .list-count, .reading .work-grid > .panel:not(#detail), .reading footer { display: none; }
+  #app:not(.reading) #detail { display: none; }
+  #detail { margin-top: 0; }
+}
+@media (max-width: 600px) {
+  nav { flex-wrap: wrap; align-items: center; gap: 4px; }
+  nav > button { flex: 1 1 auto; }
+  nav details { padding: 0; }
+  nav summary { padding: 11px 6px; font-size: 14px; white-space: nowrap; }
+  nav details[open] { flex-basis: 100%; display: grid; }
+  .metrics { margin: 14px 0; }
+  .metric { padding: 12px 14px; }
+  .toolbar { gap: 8px; margin: 12px 0; }
+  .toolbar select { flex: 1 1 40%; max-width: none; }
+  .toolbar input, .toolbar select, .price-tool input, #feedback input, #feedback select, #finder input { font-size: 16px; }
+  .tender { padding: 16px; }
+  #detail { padding: 18px 16px; }
+  .kv strong { font-size: 15px; }
+  .big-price { font-size: 26px; }
+}
+
+nav button:hover { background: #1c3750; color: #fff; }
+summary.past { padding: 10px 0; line-height: 1.5; cursor: pointer; }
+summary.past b { display: block; font-size: 14px; color: #1d55bd; font-weight: 600; }
+section[data-history-state] details { border-bottom: 1px solid #e7edf3; }
