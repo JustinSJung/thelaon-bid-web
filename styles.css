@@ -646,3 +646,6 @@ nav button:hover { background: #1c3750; color: #fff; }
 summary.past { padding: 10px 0; line-height: 1.5; cursor: pointer; }
 summary.past b { display: block; font-size: 14px; color: #1d55bd; font-weight: 600; }
 section[data-history-state] details { border-bottom: 1px solid #e7edf3; }
+
+.win-chance { font-weight: 600; }
+.win-line { margin-top: 4px; color: #1f6344; }
