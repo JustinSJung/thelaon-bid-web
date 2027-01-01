@@ -543,27 +543,19 @@
   function renderModel() {
     const root = clear($("#model")),
       m = snapshot.overview.model;
-    root.append(el("h2","과거 낙찰로 가격 비교"));
-    const validation=el("details");validation.append(el("summary","ML 학습·검증 상태"));
-    validation.append(
-      el("h3", "검증된 낙찰가격 근거"),
-      el(
-        "p",
-        m.approved ? "저장된 모델 검증 기준 통과" : "실제 예측 사용 보류",
-        "notice",
-      ),
-      el("p", m.reason || m.status),
-      el("p", "근거가 검토된 학습자료 " + (m.accepted_count ?? 0) + "건"),
-      el(
-        "p",
-        "낙찰 확률 모델은 아직 검증되지 않았습니다. API에서 수집한 과거 금액을 세금·총액·규격 대조 없이 학습에 넣지 않습니다.",
-      ),
-    );
-    const a=snapshot.history_analysis||{};
-    root.append(el("h3","우리 실적과 관계없이 수집한 과거 낙찰자료"),el("p",`외부 낙찰 ${a.external_records||0}건 · 우리 결과 ${a.own_records||0}건 · 중복 제외 공고 ${a.unique_tenders||0}건`),el("p",`입찰 전 시장가격 연결 ${a.market_linked||0}건 · ML 학습 기준 충족 ${a.ml_accepted||0}건`),el("p",a.note||"수집된 범위의 과거 사례입니다.","muted"));
-    if(a.ml_accepted===0)root.append(el("p","현재 검증된 ML 투찰가 예측은 없습니다. 아래 실제 과거 낙찰금액과 공고별 유사 사례를 참고하세요. 시장가격·수량·세금이 미확인인 사례로 적정 투찰가나 이익을 확정하지 않습니다.","notice"));
-    const gaps=el("details");gaps.append(el("summary","학습에 부족한 자료 확인"));
-    for(const [reason,count] of Object.entries(a.ml_rejected||{}))gaps.append(el("p",`${reason}: ${count}건`));validation.append(gaps);
+    const h=snapshot.history_analysis||{},wm=snapshot.win_model||{},n=(v)=>Number(v||0).toLocaleString();
+    root.append(el("h2","추천 투찰가 학습 상태"));
+    const card=el("div",null,"data-card");root.append(card);
+    card.append(el("p",`학습에 쓰는 과거 입찰 ${n((wm.floor_cases||0)+(wm.lowest_cases||0))}건 · ${date(snapshot.generated_at)}에 다시 계산`));
+    if(wm.floor)card.append(el("p",`하한율이 있는 입찰: 그 뒤에 나온 ${n(wm.floor.tested)}건에 추천가를 넣어 보니 ${pct(wm.floor.win_share*100)}를 이겼습니다. 운으로 이길 비율은 ${pct(wm.floor.chance_share*100)}입니다.`));
+    if(wm.lowest)card.append(el("p",`최저가로 정하는 입찰: 그 뒤에 나온 ${n(wm.lowest.tested)}건 중 ${pct(wm.lowest.win_share*100)}를 이겼습니다.`));
+    if(!wm.floor&&!wm.lowest)card.append(el("p","아직 추천가를 낼 만큼 자료가 모이지 않았습니다."));
+    card.append(el("small","새 낙찰 자료가 들어오면 웹을 갱신할 때마다 다시 학습합니다. 참가자격과 심사를 통과한다는 전제의 과거 성적입니다."));
+    root.append(el("h2","과거 낙찰 찾아보기"),el("p",`모은 낙찰 자료 ${n(h.unique_tenders||snapshot.overview.history)}건 · 우리 투찰 결과 ${n(h.own_records)}건`,"muted"));
+    const validation=fold(el("div"),"원가까지 검토한 자료로 따로 학습하는 모델 (아직 사용 안 함)");
+    validation.append(el("p",`사람이 규격·수량·세금 기준까지 직접 확인한 자료만 쓰는 별도 모델입니다. 확인된 자료가 ${n(m.accepted_count)}건이라 아직 돌지 않습니다. 추천 투찰가는 이 모델을 쓰지 않으니 0건이어도 괜찮습니다.`));
+    const gaps=el("details");gaps.append(el("summary","빠진 이유 자세히"));
+    for(const [reason,count] of Object.entries(h.ml_rejected||{}))gaps.append(el("p",`${reason}: ${n(count)}건`));validation.append(gaps);
     const label=el("label","과거 공고명·기관·공고번호 검색"),search=el("input");search.type="search";search.id="history-search";label.className="notice-search";label.append(search);
     const button=el("button","전체 과거자료 불러오기"),status=el("p",null,"muted"),results=el("div");results.id="history-results";root.append(label,button,status,results,validation);
     let loaded=false,limit=20;
